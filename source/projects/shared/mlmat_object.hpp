@@ -1,3 +1,9 @@
+/// @file
+/// @ingroup
+/// @copyright Copyright 2018 Todd Ingalls. All rights reserved.
+/// @license  Use of this source code is governed by the MIT License found in the License.md file.
+
+
 #pragma once
 
 #include <atomic>
