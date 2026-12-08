@@ -21,3 +21,21 @@ set_property(TARGET mlmat_modal_test PROPERTY CXX_STANDARD 17)
 set_property(TARGET mlmat_modal_test PROPERTY CXX_STANDARD_REQUIRED ON)
 
 add_test(NAME mlmat.modal COMMAND mlmat_modal_test)
+
+# The interaction-engine tests (windowed shape gains + the contact
+# models): pure C++, grades the contact physics headlessly against
+# closed forms (bounce flight time, elastic transfer, energy bounds,
+# bow sustain) on the same two-pole resonator form mlmat.modal~ runs.
+add_executable(mlmat_modal_excite_test
+    modal_excite_test.cpp
+)
+
+target_link_libraries(mlmat_modal_excite_test PRIVATE mlmat::deps)
+
+target_compile_definitions(mlmat_modal_excite_test PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:_USE_MATH_DEFINES>)
+
+set_property(TARGET mlmat_modal_excite_test PROPERTY CXX_STANDARD 17)
+set_property(TARGET mlmat_modal_excite_test PROPERTY CXX_STANDARD_REQUIRED ON)
+
+add_test(NAME mlmat.modal.excite COMMAND mlmat_modal_excite_test)
