@@ -10,10 +10,10 @@
 /// solve):
 ///   outlet 0 (matrix) -- modal parameters: jit dim (modes, 1),
 ///     plane 0 = frequency (Hz), plane 1 = decay rate (1/s)
-///   outlet 1 (matrix) -- mode shapes: jit dim (modes, positions) --
-///     columns are the modes, rows scan the structure's position
-///     (0 to 1: along the beam / the membrane's horizontal
-///     centerline), max-abs normalized
+///   outlet 1 (matrix) -- mode shapes: a 1D position scan for the
+///     line structures (jit dim (modes, positions), max-abs
+///     normalized), or the raw 2D node grid for membrane and plate
+///     (jit dim (x nodes, y nodes, modes))
 /// mlmat.modal~ consumes both directly (its jit_matrix intake);
 /// any Jitter object can inspect them. The physics core lives in
 /// shared/mlmat_modal_physics.hpp (shared with the regression tests,
@@ -68,12 +68,38 @@ static max::t_object* maxob_from_jitob(max::t_object* job)
 
 class mlmat_modal_decompose : public object<mlmat_modal_decompose>, public matrix_operator<>
 {
+    // everything the worker needs, snapshotted on the main thread
+    // (no default member initializers: the snapshot handler sets
+    // every field; declared at the top because member function
+    // signatures need the types complete)
+    struct request_t {
+        bool is_bar, is_beam, is_membrane, is_string, is_rod, is_tube, is_plate;
+        double length, youngs, density, area, inertia, width, height,
+               tension, damping;
+        double dampalpha, dampbeta;
+        double radius, temperature, thickness, poisson;
+        bool sealed;
+        int elements, nx, ny, count, shapepositions;
+    };
+
+    // the worker's result, handed to the main thread through the timer
+    struct result_t {
+        std::string type_name;
+        std::string error;
+        std::vector<double> freqs;
+        std::vector<double> sigmas;
+        arma::mat shapes;      // 1D: (shapepositions x modes), resampled;
+                               // 2D (grid_x/grid_y set): the raw node grid
+        size_t grid_x = 0;     // 0 for 1D scans; the x node count for 2D grids
+        size_t grid_y = 0;     // the y node count for 2D grids
+    };
+
 public:
     MIN_DESCRIPTION    { "Solve the modes of a resonant structure (bar, beam or membrane) and output the modal parameters and mode shapes as matrices." };
     MIN_TAGS        { "jitter, mlmat, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal~, mlmat.buffer_stft, jit.matrix" };
-    MIN_DISCUSSION  {"Send bang to solve the current structure's modes and output two matrices from the two matrix outlets. Choose the structure with <at>structure</at>: bar (a free-free flexural beam, marimba-style), beam (a fixed-free cantilever), membrane (a rectangle fixed on all edges), string (a wire under tension, fixed at both ends), rod (longitudinal waves, free-free), tube (an air column, naturally driven by a flow signal; <at>sealed</at> 1 for a stopped pipe) or plate (a simply-supported rectangle, Kirchhoff). A pluck releases a static displacement and a strike injects velocity (a hammer blow); lateral plucks excite flexural bar modes, not a rod's longitudinal ones. For bar and beam the physical parameters are <at>length</at>, <at>elements</at>, <at>youngs</at>, <at>density</at>, <at>area</at> and <at>inertia</at>. A string is <at>length</at>, <at>tension</at> (N), <at>density</at> and <at>area</at> (wire cross-section, mu = rho A); a rod is the beam's set minus <at>inertia</at>. For membrane they are <at>widthx</at>, <at>heighty</at>, <at>width</at>, <at>height</at>, <at>tension</at> and <at>density</at> (mass per area); membrane shapes are a 1D scan of the horizontal centerline, so modes with a vertical node there are silent. A tube is <at>length</at>, <at>radius</at> (end correction) and <at>temperature</at>; a plate is <at>width</at>, <at>height</at>, <at>thickness</at>, <at>youngs</at>, <at>density</at> and <at>poisson</at>. Damping is a constant modal ratio (<at>damping</at> 0.001 is a bell, 0.02 a metal bar, 0.03 to 0.08 a drum head, 0.05 wood) plus optional Rayleigh terms: <at>dampalpha</at> falls with frequency (boundary and clamp losses) and <at>dampbeta</at> grows with frequency (air and internal losses -- drum heads want 0.03 to 0.1); each is the additional damping ratio at 1 kHz. Outlet 0 sends the modal parameter matrix (plane 0 = frequency in Hz, plane 1 = decay rate); outlet 1 sends the mode shapes (rows = a position scan, 0 to 1, columns = modes). mlmat.modal~ expects them as its two matrix inputs. Large meshes take seconds to solve: bang explicitly rather than on attribute changes. A new bang while solving is ignored."};
+    MIN_DISCUSSION  {"Send bang to solve the current structure's modes and output two matrices from the two matrix outlets. Choose the structure with <at>structure</at>: bar (a free-free flexural beam, marimba-style), beam (a fixed-free cantilever), membrane (a rectangle fixed on all edges), string (a wire under tension, fixed at both ends), rod (longitudinal waves, free-free), tube (an air column, naturally driven by a flow signal; <at>sealed</at> 1 for a stopped pipe) or plate (a simply-supported rectangle, Kirchhoff). A pluck releases a static displacement and a strike injects velocity (a hammer blow); lateral plucks excite flexural bar modes, not a rod's longitudinal ones. For bar and beam the physical parameters are <at>length</at> (m), <at>elements</at>, <at>youngs</at> (GPa), <at>density</at> (kg/m^3), <at>area</at> (m^2) and <at>inertia</at> (m^4). A string is <at>length</at> (m), <at>tension</at> (N), <at>density</at> (kg/m^3) and <at>area</at> (m^2, the wire cross-section: mu = rho A); a rod is the beam's set minus <at>inertia</at>. For membrane they are <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>tension</at> (N/m) and <at>density</at> (kg/m^2, mass per area); <at>nx</at> and <at>ny</at> set both the solve grid and the striking resolution. A tube is <at>length</at> (m), <at>radius</at> (m, end correction) and <at>temperature</at> (degrees Celsius); a plate is <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>thickness</at> (m), <at>youngs</at> (GPa), <at>density</at> (kg/m^3) and <at>poisson</at>. Damping is a constant modal ratio in percent of critical (<at>damping</at> 0.1 is a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head) plus optional Rayleigh terms: <at>dampalpha</at> falls with frequency (boundary and clamp losses) and <at>dampbeta</at> grows with frequency (air and internal losses -- drum heads want 1 to 10); each is the additional damping percent at 1 kHz. Outlet 0 sends the modal parameter matrix (plane 0 = frequency in Hz, plane 1 = decay rate); outlet 1 sends the mode shapes: a 1D position scan for the line structures, or the full 2D node grid for membrane and plate (every mode strikeable anywhere on the surface). mlmat.modal~ expects them as its two matrix inputs. Large meshes take seconds to solve: bang explicitly rather than on attribute changes. A new bang while solving re-solves when the current one finishes -- last-write-wins, so dragged parameters converge on their final value."};
 
     // --- structure ---
     // (the attribute is named "structure", not "type": the mop wrap
@@ -101,11 +127,11 @@ public:
         range {4, 128}
     };
 
-    attribute<double> youngs { this, "youngs", 2.0e11,
+    attribute<double> youngs { this, "youngs", 200.0,
         description {
-            "Young's modulus in Pa (bar, beam and rod)."
+            "Young's modulus in GPa (bar, beam, rod and plate): steel 200, aluminum 70, glass 70, wood 10, rubber 0.01."
         },
-        range {1.0e4, 1.0e12}
+        range {1.0e-4, 1000.0}
     };
 
     attribute<double> density { this, "density", 7850.0,
@@ -129,31 +155,31 @@ public:
         range {1.0e-12, 1.0}
     };
 
-    // --- membrane parameters ---
-    attribute<int, threadsafe::no, limit::clamp> widthx { this, "widthx", 12,
+    // --- membrane / plate grid ---
+    attribute<int, threadsafe::no, limit::clamp> nx { this, "nx", 12,
         description {
-            "Membrane interior nodes along x."
+            "Membrane or plate interior nodes along x (grid resolution; more is more accurate and slower)."
         },
         range {2, 40}
     };
 
-    attribute<int, threadsafe::no, limit::clamp> heighty { this, "heighty", 8,
+    attribute<int, threadsafe::no, limit::clamp> ny { this, "ny", 8,
         description {
-            "Membrane interior nodes along y."
+            "Membrane or plate interior nodes along y (grid resolution; more is more accurate and slower)."
         },
         range {2, 40}
     };
 
     attribute<double> width { this, "width", 0.5,
         description {
-            "Membrane width in meters (x direction)."
+            "Membrane or plate width in meters (x direction)."
         },
         range {0.01, 100.0}
     };
 
     attribute<double> height { this, "height", 0.3,
         description {
-            "Membrane height in meters (y direction)."
+            "Membrane or plate height in meters (y direction)."
         },
         range {0.01, 100.0}
     };
@@ -166,25 +192,25 @@ public:
     };
 
     // --- solve parameters ---
-    attribute<double> damping { this, "damping", 0.002,
+    attribute<double> damping { this, "damping", 0.2,
         description {
-            "Constant modal damping ratio: 0.001 rings like a bell, 0.02 a metal bar, 0.03 to 0.08 a drum head, 0.05 wood, 0.2 heavily damped."
+            "Constant modal damping ratio in percent of critical: 0.1 rings like a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head, 20 heavily damped."
         },
-        range {1.0e-5, 1.0}
+        range {0.0001, 100.0}
     };
 
     attribute<double> dampalpha { this, "dampalpha", 0.0,
         description {
-            "Rayleigh damping that falls with frequency (boundary and clamp losses, e.g. a bar on a soft mount): the additional damping ratio at 1 kHz, ten times larger at 100 Hz. 0 disables."
+            "Rayleigh damping that falls with frequency (boundary and clamp losses, e.g. a bar on a soft mount): the additional damping percent at 1 kHz, ten times larger at 100 Hz. 0 disables."
         },
-        range {0.0, 10.0}
+        range {0.0, 100.0}
     };
 
     attribute<double> dampbeta { this, "dampbeta", 0.0,
         description {
-            "Rayleigh damping that grows with frequency (air and internal losses, dominant in drum heads): the additional damping ratio at 1 kHz, ten times smaller at 100 Hz. 0 disables."
+            "Rayleigh damping that grows with frequency (air and internal losses, dominant in drum heads): the additional damping percent at 1 kHz, ten times smaller at 100 Hz. 0 disables."
         },
-        range {0.0, 10.0}
+        range {0.0, 100.0}
     };
 
     // --- tube parameters ---
@@ -326,12 +352,10 @@ public:
             m_worker.join();
     }
 
-    // bang: snapshot all parameters on the main thread; the worker
-    // never touches min attributes. called from the usurped
-    // "outputmatrix" method (see maxclass_setup)
-    void start_solve()
+    // main thread only: snapshot the current parameters. returns
+    // false if the structure selection is invalid
+    bool snapshot_request(request_t& req)
     {
-        request_t req;
         req.is_bar = (type == min::symbol("bar"));
         req.is_beam = (type == min::symbol("beam"));
         req.is_membrane = (type == min::symbol("membrane"));
@@ -340,25 +364,26 @@ public:
         req.is_tube = (type == min::symbol("tube"));
         req.is_plate = (type == min::symbol("plate"));
         if (!req.is_bar && !req.is_beam && !req.is_membrane && !req.is_string
-            && !req.is_rod && !req.is_tube && !req.is_plate) {
-            cerr << "structure must be bar, beam, membrane, string, rod, tube or plate." << endl;
-            return;
-        }
+            && !req.is_rod && !req.is_tube && !req.is_plate)
+            return false;
 
         req.length = length;
         req.elements = elements;
-        req.youngs = youngs;
+        // the attribute reads in GPa; the physics stays in Pa
+        req.youngs = youngs * 1.0e9;
         req.density = density;
         req.area = area;
         req.inertia = inertia;
-        req.widthx = widthx;
-        req.heighty = heighty;
+        req.nx = nx;
+        req.ny = ny;
         req.width = width;
         req.height = height;
         req.tension = tension;
-        req.damping = damping;
-        req.dampalpha = dampalpha;
-        req.dampbeta = dampbeta;
+        // the damping attributes read in percent of critical; the
+        // physics stays in ratios
+        req.damping = damping / 100.0;
+        req.dampalpha = dampalpha / 100.0;
+        req.dampbeta = dampbeta / 100.0;
         req.radius = radius;
         req.temperature = temperature;
         req.sealed = sealed;
@@ -366,11 +391,28 @@ public:
         req.poisson = poisson;
         req.count = count;
         req.shapepositions = shapepositions;
+        return true;
+    }
+
+    // bang: snapshot all parameters on the main thread; the worker
+    // never touches min attributes. called from the usurped
+    // "outputmatrix" method (see maxclass_setup)
+    void start_solve()
+    {
+        request_t req;
+        if (!snapshot_request(req)) {
+            cerr << "structure must be bar, beam, membrane, string, rod, tube or plate." << endl;
+            return;
+        }
 
         // one solve at a time; a previous worker is guaranteed
-        // finished (it clears the flag last), so join is instant
+        // finished (it clears the flag last), so join is instant. a
+        // bang arriving during a solve re-triggers from
+        // publish_results with a fresh snapshot when it finishes --
+        // last-write-wins, so dragged parameters converge on their
+        // final value
         if (m_solving.exchange(true)) {
-            cerr << "a solve is already in progress, bang ignored." << endl;
+            m_retrigger.store(true);
             return;
         }
         if (m_worker.joinable())
@@ -379,30 +421,9 @@ public:
     }
 
 private:
-    // everything the worker needs, snapshotted on the main thread
-    // (no default member initializers: the bang handler sets every
-    // field, and in-class lambdas need the type complete earlier)
-    struct request_t {
-        bool is_bar, is_beam, is_membrane, is_string, is_rod, is_tube, is_plate;
-        double length, youngs, density, area, inertia, width, height,
-               tension, damping;
-        double dampalpha, dampbeta;
-        double radius, temperature, thickness, poisson;
-        bool sealed;
-        int elements, widthx, heighty, count, shapepositions;
-    };
-
-    // the worker's result, handed to the main thread through the timer
-    struct result_t {
-        std::string type_name;
-        std::string error;
-        std::vector<double> freqs;
-        std::vector<double> sigmas;
-        arma::mat shapes;      // (shapepositions x modes), already resampled
-    };
-
     std::thread m_worker;
     std::atomic<bool> m_solving { false };
+    std::atomic<bool> m_retrigger { false };
     std::mutex m_result_mutex;
     result_t m_result;
 
@@ -484,8 +505,8 @@ private:
                 solution.shapes, static_cast<size_t>(req.shapepositions));
         } else if (req.is_plate) {
             mlmat::modal::plate_params_t p;
-            p.nx = static_cast<size_t>(req.widthx);
-            p.ny = static_cast<size_t>(req.heighty);
+            p.nx = static_cast<size_t>(req.nx);
+            p.ny = static_cast<size_t>(req.ny);
             p.width = req.width;
             p.height = req.height;
             p.thickness = req.thickness;
@@ -499,12 +520,15 @@ private:
             if (!res.error.empty())
                 return;
             res.type_name = "plate";
-            res.shapes = mlmat::modal::resample_membrane_shapes(
-                solution.shapes, p.nx, p.ny, static_cast<size_t>(req.shapepositions));
+            // the full 2D node grid (modal~ strikes it anywhere on
+            // the surface): grid_x/grid_y tell the publisher
+            res.shapes = std::move(solution.shapes);
+            res.grid_x = p.nx;
+            res.grid_y = p.ny;
         } else {
             mlmat::modal::membrane_params_t p;
-            p.nx = static_cast<size_t>(req.widthx);
-            p.ny = static_cast<size_t>(req.heighty);
+            p.nx = static_cast<size_t>(req.nx);
+            p.ny = static_cast<size_t>(req.ny);
             p.width = req.width;
             p.height = req.height;
             p.tension = req.tension;
@@ -516,8 +540,10 @@ private:
             if (!res.error.empty())
                 return;
             res.type_name = "membrane";
-            res.shapes = mlmat::modal::resample_membrane_shapes(
-                solution.shapes, p.nx, p.ny, static_cast<size_t>(req.shapepositions));
+            // the full 2D node grid, like the plate
+            res.shapes = std::move(solution.shapes);
+            res.grid_x = p.nx;
+            res.grid_y = p.ny;
         }
 
         res.freqs = std::move(solution.freqs);
@@ -550,7 +576,7 @@ private:
         max::object_method(matrix, max::_jit_sym_getinfo, &cur);
         if (cur.type != want.type || cur.planecount != want.planecount
             || cur.dimcount != want.dimcount || cur.dim[0] != want.dim[0]
-            || cur.dim[1] != want.dim[1]) {
+            || cur.dim[1] != want.dim[1] || cur.dim[2] != want.dim[2]) {
             max::t_jit_matrix_info set = want;
             max::object_method(matrix, max::_jit_sym_setinfo, &set);
         }
@@ -564,6 +590,12 @@ private:
     // output matrices and push them out
     void publish_results()
     {
+        // a bang that arrived during the previous solve re-triggers
+        // now with a fresh snapshot (last-write-wins: a dragged
+        // slider converges on its final position)
+        if (m_retrigger.exchange(false))
+            start_solve();
+
         result_t res;
         {
             std::lock_guard<std::mutex> lock(m_result_mutex);
@@ -635,9 +667,39 @@ private:
             max::object_method(modal_m, max::_jit_sym_lock, savelock);
         }
 
-        // --- mode-shape matrix: 1-plane, jit dim (modes, positions);
-        // rows scan the position (byte strides) ---
-        {
+        // --- mode-shape matrix ---
+        if (res.grid_x > 0) {
+            // membrane / plate: the raw 2D node grid, jit dim
+            // (x nodes, y nodes, modes); the node grid is row-major
+            // i*ny + j from the assembly (byte strides)
+            max::t_jit_matrix_info want{};
+            want.type = max::_jit_sym_float64;
+            want.planecount = 1;
+            want.dimcount = 3;
+            want.dim[0] = static_cast<long>(res.grid_x);
+            want.dim[1] = static_cast<long>(res.grid_y);
+            want.dim[2] = static_cast<long>(n_modes);
+            max::t_jit_matrix_info info;
+            void* savelock = nullptr;
+            max::uchar* data = prepare_output(shapes_m, want, info, savelock);
+            if (!data) {
+                cerr << "the mode-shape matrix has no data." << endl;
+                ok = false;
+            } else {
+                for (size_t x = 0; x < res.grid_x; ++x) {
+                    for (size_t y = 0; y < res.grid_y; ++y) {
+                        max::uchar* cell = data + x * info.dimstride[0] + y * info.dimstride[1];
+                        for (size_t m = 0; m < n_modes; ++m) {
+                            auto* v = reinterpret_cast<double*>(cell + m * info.dimstride[2]);
+                            *v = res.shapes(x * res.grid_y + y, m);
+                        }
+                    }
+                }
+            }
+            max::object_method(shapes_m, max::_jit_sym_lock, savelock);
+        } else {
+            // line structures: the 1D position scan, jit dim
+            // (modes, positions); rows scan the position (byte strides)
             max::t_jit_matrix_info want{};
             want.type = max::_jit_sym_float64;
             want.planecount = 1;
@@ -675,7 +737,11 @@ private:
             : 0.0;
         cout << res.type_name.c_str() << ", " << n_modes
              << " modes, fundamental " << res.freqs[0] << " Hz, T60 "
-             << T60 << " s" << endl;
+             << T60 << " s, "
+             << (res.grid_x > 0
+                     ? "2D grid " + std::to_string(res.grid_x) + " x " + std::to_string(res.grid_y)
+                     : "1D scan " + std::to_string(n_positions) + " positions")
+             << endl;
     }
 };
 
@@ -705,7 +771,7 @@ void mlmat_modal_assist(void* x, void* b, long io, long index, char* s)
     else {
         switch (index) {
             case 0: snprintf(s, 64, "(matrix) modal parameters: plane 0 = freq Hz, plane 1 = decay 1/s"); break;
-            case 1: snprintf(s, 64, "(matrix) mode shapes: rows = position scan, columns = modes"); break;
+            case 1: snprintf(s, 64, "(matrix) mode shapes: 1D scan, or a 2D grid (x, y, modes)"); break;
             default: snprintf(s, 64, "dumpout"); break;
         }
     }

@@ -22,7 +22,7 @@
                     "numoutlets": 2,
                     "outlettype": [ "", "" ],
                     "patching_rect": [ 40.0, 100.0, 520.0, 22.0 ],
-                    "text": "mlmat.modal_decompose @structure tube @length 0.5 @radius 0.01 @count 12 @damping 0.0005 @dampbeta 0.002"
+                    "text": "mlmat.modal_decompose @structure tube @length 0.5 @radius 0.01 @count 12 @damping 0.05 @dampbeta 0.2"
                 }
             },
             {

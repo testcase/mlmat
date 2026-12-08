@@ -56,7 +56,7 @@
                     "numoutlets": 3,
                     "outlettype": [ "jit_matrix", "jit_matrix", "" ],
                     "patching_rect": [ 40.0, 100.0, 437.0, 49.0 ],
-                    "text": "mlmat.modal_decompose @structure membrane @width 0.5 @height 0.3 @tension 1800 @density 0.28 @damping 0.015 @dampbeta 0.06 @widthx 12 @heighty 9 @count 40"
+                    "text": "mlmat.modal_decompose @structure membrane @width 0.5 @height 0.3 @tension 1800 @density 0.28 @damping 1.5 @dampbeta 6 @nx 12 @ny 9 @count 40"
                 }
             },
             {
@@ -174,8 +174,8 @@
                     "maxclass": "comment",
                     "numinlets": 1,
                     "numoutlets": 0,
-                    "patching_rect": [ 40.0, 360.0, 420.0, 20.0 ],
-                    "text": "membrane centerline scan: strike position sweeps 0.25 to 0.75 over 8 s"
+                    "patching_rect": [ 40.0, 360.0, 589.0, 20.0 ],
+                    "text": "full 2D node grid: the strike slider sweeps x, the strikey slider sweeps y (set both for anywhere on the surface)"
                 }
             },
             {
@@ -189,6 +189,42 @@
                     "parameter_enable": 0,
                     "patching_rect": [ 577.0, 53.0, 150.0, 22.0 ]
                 }
+            },
+            {
+                "box": {
+                    "floatoutput": 1,
+                    "id": "obj-strikey",
+                    "maxclass": "slider",
+                    "numinlets": 1,
+                    "numoutlets": 1,
+                    "outlettype": [ "" ],
+                    "parameter_enable": 0,
+                    "patching_rect": [ 380.0, 440.0, 150.0, 24.0 ],
+                    "size": 1.0
+                }
+            },
+            {
+                "box": {
+                    "id": "obj-psy",
+                    "maxclass": "message",
+                    "numinlets": 2,
+                    "numoutlets": 1,
+                    "outlettype": [ "" ],
+                    "patching_rect": [ 380.0, 470.0, 105.0, 22.0 ],
+                    "text": "strikepos 0.25 $1"
+                }
+            },
+            {
+                "box": {
+                    "attr": "damping",
+                    "id": "obj-2",
+                    "maxclass": "attrui",
+                    "numinlets": 1,
+                    "numoutlets": 1,
+                    "outlettype": [ "" ],
+                    "parameter_enable": 0,
+                    "patching_rect": [ 67.0, 70.0, 150.0, 22.0 ]
+                }
             }
         ],
         "lines": [
@@ -196,6 +232,12 @@
                 "patchline": {
                     "destination": [ "obj-dec", 0 ],
                     "source": [ "obj-1", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-dec", 0 ],
+                    "source": [ "obj-2", 0 ]
                 }
             },
             {
@@ -276,7 +318,19 @@
             {
                 "patchline": {
                     "destination": [ "obj-modal", 0 ],
+                    "source": [ "obj-psy", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-modal", 0 ],
                     "source": [ "obj-strike", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-psy", 0 ],
+                    "source": [ "obj-strikey", 0 ]
                 }
             },
             {

@@ -235,17 +235,13 @@ static void test_membrane()
         check_close(sol.freqs[i], analytic[i], 1e-6, what);
     }
 
-    // resample: centerline scan dimensions and center symmetry
-    arma::mat rs = mlmat::modal::resample_membrane_shapes(sol.shapes, p.nx, p.ny, 65);
-    check(rs.n_rows == 65 && rs.n_cols == sol.shapes.n_cols, "membrane resample dimensions");
-
-    // mode (1,1) is symmetric about the centerline: the resampled
-    // centerline IS the mode's y-center; check it is nonzero and
-    // normalized within the band
-    double mmax = 0.0;
-    for (arma::uword r = 0; r < rs.n_rows; ++r)
-        mmax = std::max(mmax, std::abs(rs(r, 0)));
-    check(mmax > 0.5, "membrane (1,1) shape sampled on the centerline");
+    // the raw node grid is what the decompose publishes: max-abs
+    // normalized per mode (all membrane DOFs are node values, so
+    // there is no rotation inflation here)
+    for (arma::uword c = 0; c < sol.shapes.n_cols; ++c) {
+        const double m = arma::abs(sol.shapes.col(c)).max();
+        check_close(m, 1.0, 1e-12, "membrane shape max-abs normalization");
+    }
 }
 
 static void test_string_and_rod()
@@ -414,10 +410,10 @@ static void test_plate()
         * (1.0 / (pp.width * pp.width) + 1.0 / (pp.height * pp.height)) / (2.0 * M_PI);
     check_close(sol.freqs[0], f11, 0.05, "plate fundamental near Navier continuum");
 
-    // centerline resample works on the same node grid as the membrane
-    arma::mat rs = mlmat::modal::resample_membrane_shapes(sol.shapes, pp.nx, pp.ny, 65);
-    check(rs.n_rows == 65 && rs.n_cols == sol.shapes.n_cols, "plate resample dimensions");
-    check_close(arma::abs(rs.col(0)).max(), 1.0, 1e-12, "plate resample max-abs normalization");
+    // the raw node grid is what the decompose publishes: max-abs
+    // normalized per mode
+    check_close(arma::abs(sol.shapes.col(0)).max(), 1.0, 1e-12,
+                "plate shape max-abs normalization");
 }
 
 int main()

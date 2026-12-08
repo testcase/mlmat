@@ -22,7 +22,7 @@
                     "numoutlets": 3,
                     "outlettype": [ "jit_matrix", "jit_matrix", "" ],
                     "patching_rect": [ 40.0, 100.0, 707.0, 22.0 ],
-                    "text": "mlmat.modal_decompose @structure rod @length 3. @youngs 2.0e11 @density 7850 @area 1.8e-4 @count 24 @damping 0.0015"
+                    "text": "mlmat.modal_decompose @structure rod @length 3. @youngs 200 @density 7850 @area 1.8e-4 @count 24 @damping 0.15"
                 }
             },
             {

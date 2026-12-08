@@ -480,44 +480,5 @@ inline arma::mat resample_beam_shapes(const arma::mat& dof_shapes, size_t n_posi
     return resample_node_shapes(node_shapes, n_positions);
 }
 
-/// resample a membrane's shapes onto a 1D position scan: the
-/// horizontal centerline, position 0 to 1 = left to right. input:
-/// (nx*ny x modes) row-major node grid; output: (positions x
-/// modes), max-abs normalized per mode.
-inline arma::mat resample_membrane_shapes(const arma::mat& node_shapes,
-                                          size_t nx, size_t ny,
-                                          size_t n_positions)
-{
-    const size_t modes = node_shapes.n_cols;
-    arma::mat out(n_positions, modes, arma::fill::zeros);
-    // a one-node-thin grid has nothing to interpolate (and ny == 1
-    // would index row -1 below)
-    if (nx < 2 || ny < 2)
-        return out;
-
-    // bilinear samples along the centerline
-    const double ymid = double(ny - 1) / 2.0;
-    const long j0 = std::min<long>(static_cast<long>(ymid), static_cast<long>(ny) - 2);
-    const long j1 = std::min<long>(j0 + 1, static_cast<long>(ny) - 1);
-    const double fy = std::max(0., std::min(1., ymid - double(j0)));
-
-    for (size_t p = 0; p < n_positions; ++p) {
-        const double x = double(p) / std::max(1.0, double(n_positions - 1));
-        const double t = x * double(nx - 1);
-        const long i0 = std::min<long>(static_cast<long>(t), static_cast<long>(nx) - 2);
-        const long i1 = std::min<long>(i0 + 1, static_cast<long>(nx) - 1);
-        const double fx = std::max(0., std::min(1., t - double(i0)));
-
-        const auto at = [&](long i, long j) {
-            return node_shapes.row(static_cast<size_t>(i) * ny + static_cast<size_t>(j));
-        };
-        out.row(p) = (at(i0, j0) * (1. - fx) + at(i1, j0) * fx) * (1. - fy)
-                    + (at(i0, j1) * (1. - fx) + at(i1, j1) * fx) * fy;
-    }
-
-    normalize_shape_columns(out);
-    return out;
-}
-
 } // namespace modal
 } // namespace mlmat

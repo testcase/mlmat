@@ -56,7 +56,7 @@
                     "numoutlets": 3,
                     "outlettype": [ "jit_matrix", "jit_matrix", "" ],
                     "patching_rect": [ 40.0, 100.0, 385.0, 22.0 ],
-                    "text": "mlmat.modal_decompose @structure bar @count 24 @damping 0.004"
+                    "text": "mlmat.modal_decompose @structure bar @count 24 @damping 0.4"
                 }
             },
             {

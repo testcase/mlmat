@@ -55,7 +55,7 @@
                     "numoutlets": 3,
                     "outlettype": [ "jit_matrix", "jit_matrix", "" ],
                     "patching_rect": [ -194.0, 137.6, 819.0, 22.0 ],
-                    "text": "mlmat.modal_decompose @structure string @length 0.65 @tension 80 @density 7850 @area 5.0e-8 @count 24 @damping 0.0005 @dampbeta 0.0025"
+                    "text": "mlmat.modal_decompose @structure string @length 0.65 @tension 80 @density 7850 @area 5.0e-8 @count 24 @damping 0.05 @dampbeta 0.25"
                 }
             },
             {

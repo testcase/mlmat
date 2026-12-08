@@ -33,6 +33,29 @@ extern "C" long object_obex_lookup() { return 0; }
 extern "C" long object_obex_storeflags() { return 0; }
 extern "C" void* outlet_new() { return nullptr; }
 extern "C" void* object_attr_getsym() { return nullptr; }
+// modal objects (nm over the mac docgen builds, minus the old
+// docgens' sets: the vector-valued position attributes, the dsp
+// wrapper, the timer and the mop wrap pull these in)
+extern "C" long attr_args_process() { return 0; }
+extern "C" long binbuf_insert() { return 0; }
+extern "C" long class_attr_addattr_atoms() { return 0; }
+extern "C" long class_attr_setstyle() { return 0; }
+extern "C" long class_dspinit() { return 0; }
+extern "C" long class_findbyname() { return 0; }
+extern "C" long class_parameter_register_default_color() { return 0; }
+extern "C" void* clock_new() { return nullptr; }
+extern "C" void clock_fdelay() { }
+extern "C" void* object_alloc() { return nullptr; }
+extern "C" long object_attach_byptr_register() { return 0; }
+extern "C" long object_attr_getvalueof() { return 0; }
+extern "C" long object_attr_setvalueof() { return 0; }
+extern "C" void* object_method_direct_getmethod() { return nullptr; }
+extern "C" void* object_method_direct_getobject() { return nullptr; }
+extern "C" void* object_parameter_color_get() { return nullptr; }
+extern "C" void scheduler_fromobject() { }
+extern "C" double sys_getblksize() { return 512.0; }
+extern "C" void z_dsp_free() { }
+extern "C" void z_dsp_setup() { }
 extern "C" long path_getdefault() { return 0; }
 extern "C" void* quittask_install() { return nullptr; }
 extern "C" void quittask_remove2() { }

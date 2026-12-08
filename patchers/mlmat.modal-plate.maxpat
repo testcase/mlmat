@@ -17,12 +17,13 @@
             {
                 "box": {
                     "id": "obj-dec",
+                    "linecount": 2,
                     "maxclass": "newobj",
                     "numinlets": 1,
-                    "numoutlets": 2,
-                    "outlettype": [ "", "" ],
-                    "patching_rect": [ 40.0, 100.0, 560.0, 22.0 ],
-                    "text": "mlmat.modal_decompose @structure plate @width 0.3 @height 0.2 @thickness 0.003 @widthx 12 @heighty 9 @count 40 @damping 0.002 @dampbeta 0.004"
+                    "numoutlets": 3,
+                    "outlettype": [ "jit_matrix", "jit_matrix", "" ],
+                    "patching_rect": [ 40.0, 100.0, 560.0, 35.0 ],
+                    "text": "mlmat.modal_decompose @structure plate @width 0.3 @height 0.2 @thickness 0.003 @nx 12 @ny 9 @count 40 @damping 0.2 @dampbeta 0.4"
                 }
             },
             {
@@ -76,7 +77,7 @@
                     "numinlets": 2,
                     "numoutlets": 1,
                     "outlettype": [ "bang" ],
-                    "patching_rect": [ 160.0, 270.0, 60.0, 22.0 ],
+                    "patching_rect": [ 160.0, 270.0, 63.0, 22.0 ],
                     "text": "metro 700"
                 }
             },
@@ -118,8 +119,56 @@
                     "maxclass": "comment",
                     "numinlets": 1,
                     "numoutlets": 0,
-                    "patching_rect": [ 40.0, 340.0, 560.0, 20.0 ],
+                    "patching_rect": [ 40.0, 340.0, 586.0, 20.0 ],
                     "text": "0.3 x 0.2 x 0.003 m steel plate, simply-supported: dense inharmonic partials rising fast, ~260 Hz fundamental"
+                }
+            },
+            {
+                "box": {
+                    "floatoutput": 1,
+                    "id": "obj-strikey",
+                    "maxclass": "slider",
+                    "numinlets": 1,
+                    "numoutlets": 1,
+                    "outlettype": [ "" ],
+                    "parameter_enable": 0,
+                    "patching_rect": [ 380.0, 440.0, 150.0, 24.0 ],
+                    "size": 1.0
+                }
+            },
+            {
+                "box": {
+                    "id": "obj-psy",
+                    "maxclass": "message",
+                    "numinlets": 2,
+                    "numoutlets": 1,
+                    "outlettype": [ "" ],
+                    "patching_rect": [ 380.0, 470.0, 105.0, 22.0 ],
+                    "text": "strikepos 0.25 $1"
+                }
+            },
+            {
+                "box": {
+                    "attr": "damping",
+                    "id": "obj-1",
+                    "maxclass": "attrui",
+                    "numinlets": 1,
+                    "numoutlets": 1,
+                    "outlettype": [ "" ],
+                    "parameter_enable": 0,
+                    "patching_rect": [ 67.0, 70.0, 286.0, 22.0 ]
+                }
+            },
+            {
+                "box": {
+                    "attr": "dampbeta",
+                    "id": "obj-2",
+                    "maxclass": "attrui",
+                    "numinlets": 1,
+                    "numoutlets": 1,
+                    "outlettype": [ "" ],
+                    "parameter_enable": 0,
+                    "patching_rect": [ 356.0, 70.0, 315.0, 22.0 ]
                 }
             }
         ],
@@ -127,25 +176,19 @@
             {
                 "patchline": {
                     "destination": [ "obj-dec", 0 ],
+                    "source": [ "obj-1", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-dec", 0 ],
+                    "source": [ "obj-2", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-dec", 0 ],
                     "source": [ "obj-bang", 0 ]
-                }
-            },
-            {
-                "patchline": {
-                    "destination": [ "obj-modal", 1 ],
-                    "source": [ "obj-dec", 0 ]
-                }
-            },
-            {
-                "patchline": {
-                    "destination": [ "obj-modal", 2 ],
-                    "source": [ "obj-dec", 1 ]
-                }
-            },
-            {
-                "patchline": {
-                    "destination": [ "obj-click", 0 ],
-                    "source": [ "obj-hit", 0 ]
                 }
             },
             {
@@ -156,14 +199,14 @@
             },
             {
                 "patchline": {
-                    "destination": [ "obj-metro", 0 ],
-                    "source": [ "obj-tgl", 0 ]
+                    "destination": [ "obj-modal", 2 ],
+                    "source": [ "obj-dec", 1 ]
                 }
             },
             {
                 "patchline": {
-                    "destination": [ "obj-click", 0 ],
-                    "source": [ "obj-metro", 0 ]
+                    "destination": [ "obj-modal", 1 ],
+                    "source": [ "obj-dec", 0 ]
                 }
             },
             {
@@ -182,8 +225,38 @@
             },
             {
                 "patchline": {
+                    "destination": [ "obj-click", 0 ],
+                    "source": [ "obj-hit", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-click", 0 ],
+                    "source": [ "obj-metro", 0 ]
+                }
+            },
+            {
+                "patchline": {
                     "destination": [ "obj-gain", 0 ],
                     "source": [ "obj-modal", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-modal", 0 ],
+                    "source": [ "obj-psy", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-psy", 0 ],
+                    "source": [ "obj-strikey", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-metro", 0 ],
+                    "source": [ "obj-tgl", 0 ]
                 }
             }
         ],
