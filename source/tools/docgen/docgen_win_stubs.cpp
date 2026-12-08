@@ -30,6 +30,8 @@ extern "C" void* linklist_getindex() { return nullptr; }
 extern "C" long linklist_append() { return 0; }
 extern "C" long object_method_typed() { return 0; }
 extern "C" long object_obex_lookup() { return 0; }
+extern "C" long object_obex_storeflags() { return 0; }
+extern "C" void* outlet_new() { return nullptr; }
 extern "C" void* object_attr_getsym() { return nullptr; }
 extern "C" long path_getdefault() { return 0; }
 extern "C" void* quittask_install() { return nullptr; }
@@ -67,6 +69,41 @@ extern "C" void* max_jit_obex_dumpout_get() { return nullptr; }
 extern "C" void max_jit_obex_dumpout_set() { }
 extern "C" long max_jit_obex_inletnumber_get() { return 0; }
 extern "C" void max_jit_obex_jitob_set() { }
+// modal objects (nm over the mac docgen builds for
+// mlmat.modal_decompose_docgen / mlmat.modal_tilde_docgen)
+extern "C" long jit_class_addattr() { return 0; }
+extern "C" void* jit_class_findbyname() { return nullptr; }
+extern "C" void* jit_class_new() { return nullptr; }
+extern "C" long jit_class_register() { return 0; }
+extern "C" void jit_matrix_info_default() { }
+extern "C" long jit_object_findregistered() { return 0; }
+extern "C" long jit_object_free() { return 0; }
+extern "C" void* jit_object_new_imp() { return nullptr; }
+extern "C" long jit_object_register() { return 0; }
+extern "C" long jit_object_unregister() { return 0; }
+extern "C" void* jit_symbol_unique() { return nullptr; }
+// mlmat.modal_decompose as a matrix_operator (nm over the mac
+// mlmat.modal_decompose_docgen build)
+extern "C" long jit_class_addadornment() { return 0; }
+extern "C" long jit_class_addmethod() { return 0; }
+extern "C" void* jit_object_alloc() { return nullptr; }
+extern "C" long jit_parallel_ndim_simplecalc1() { return 0; }
+extern "C" long jit_parallel_ndim_simplecalc2() { return 0; }
+extern "C" long max_jit_attr_args() { return 0; }
+extern "C" long max_jit_class_addmethod_defer_low() { return 0; }
+extern "C" long max_jit_class_addmethod_usurp_low() { return 0; }
+extern "C" long max_jit_class_mop_wrap() { return 0; }
+extern "C" long max_jit_class_obex_setup() { return 0; }
+extern "C" long max_jit_class_wrap_standard() { return 0; }
+extern "C" void max_jit_mop_assist() { }
+extern "C" long max_jit_mop_free() { return 0; }
+extern "C" long max_jit_mop_getoutputmode() { return 0; }
+extern "C" long max_jit_mop_outputmatrix() { return 0; }
+extern "C" void* max_jit_obex_adornment_get() { return nullptr; }
+extern "C" void* max_jit_obex_gimmeback_dumpout() { return nullptr; }
+extern "C" void* max_jit_obex_jitob_get() { return nullptr; }
+extern "C" void* max_jit_object_alloc() { return nullptr; }
+extern "C" long max_jit_object_free() { return 0; }
 
 // --- jit cached symbols: dllimport data, so __imp__ pointers (normally
 //     jitlib.dll). Never dereferenced by the docgen.

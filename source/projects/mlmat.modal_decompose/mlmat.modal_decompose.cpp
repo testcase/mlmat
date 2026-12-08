@@ -1,0 +1,712 @@
+/// @file
+/// mlmat.modal_decompose: build the mass/stiffness matrices of a
+/// parameterized resonant structure (free-free bar, cantilever beam,
+/// fixed rectangular membrane), solve the generalized eigenproblem
+/// K phi = omega^2 M phi (Cholesky reduction + symmetric eigensolve,
+/// armadillo), and output two float64 jit matrices on bang through
+/// two MATRIX outlets -- a jit mop generator, following the
+/// buffer_stft pattern (custom mop, MAX_JIT_MOP_FLAGS_OWN_OUTPUTMATRIX:
+/// bang arrives as the "outputmatrix" method, usurped to start the
+/// solve):
+///   outlet 0 (matrix) -- modal parameters: jit dim (modes, 1),
+///     plane 0 = frequency (Hz), plane 1 = decay rate (1/s)
+///   outlet 1 (matrix) -- mode shapes: jit dim (modes, positions) --
+///     columns are the modes, rows scan the structure's position
+///     (0 to 1: along the beam / the membrane's horizontal
+///     centerline), max-abs normalized
+/// mlmat.modal~ consumes both directly (its jit_matrix intake);
+/// any Jitter object can inspect them. The physics core lives in
+/// shared/mlmat_modal_physics.hpp (shared with the regression tests,
+/// which check the numerics against the closed-form solutions).
+///
+/// The solve runs on a WORKER THREAD (armadillo only, no Max/jit
+/// calls): large meshes take seconds. The worker posts its results
+/// back with a deferring timer; on the main thread the output
+/// matrices are filled (dimstride is in BYTES -- step on uchar*,
+/// see the AGENTS.md trap) and pushed out with
+/// max_jit_mop_outputmatrix, which sends "jit_matrix <name>" from
+/// each matrix outlet.
+///
+/// @license    Use of this source code is governed by the MIT License found in the License.md file.
+
+#include "c74_min.h"
+
+#ifdef _WIN32
+#undef hypot
+#endif
+#include "../shared/mlmat_modal_physics.hpp"
+
+#include <armadillo>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifndef MIN_DISCUSSION
+#define MIN_DISCUSSION static constexpr const char* class_discussion
+#endif
+
+using namespace c74;
+using namespace c74::min;
+
+// trampolines into the class (defined after MIN_EXTERNAL, like the
+// buffer objects)
+max::t_jit_err mlmat_modal_matrix_calc(max::t_object* x, max::t_object* inputs, max::t_object* outputs);
+void mlmat_modal_outputmatrix(max_jit_wrapper* x);
+void mlmat_modal_assist(void* x, void* b, long io, long index, char* s);
+
+// max wrapper from the jit object (the "maxwrapper" obex key, see
+// max.jit.mop.h; the same helper as shared/mlmat_object.hpp, which
+// this object does not otherwise include)
+static max::t_object* maxob_from_jitob(max::t_object* job)
+{
+    max::t_object* mwrap = nullptr;
+    max::object_obex_lookup(job, max::gensym("maxwrapper"), &mwrap);
+    return mwrap;
+}
+
+class mlmat_modal_decompose : public object<mlmat_modal_decompose>, public matrix_operator<>
+{
+public:
+    MIN_DESCRIPTION    { "Solve the modes of a resonant structure (bar, beam or membrane) and output the modal parameters and mode shapes as matrices." };
+    MIN_TAGS        { "jitter, mlmat, analysis" };
+    MIN_AUTHOR        { "Todd Ingalls" };
+    MIN_RELATED        { "mlmat.modal~, mlmat.buffer_stft, jit.matrix" };
+    MIN_DISCUSSION  {"Send bang to solve the current structure's modes and output two matrices from the two matrix outlets. Choose the structure with <at>structure</at>: bar (a free-free flexural beam, marimba-style), beam (a fixed-free cantilever), membrane (a rectangle fixed on all edges), string (a wire under tension, fixed at both ends), rod (longitudinal waves, free-free), tube (an air column, naturally driven by a flow signal; <at>sealed</at> 1 for a stopped pipe) or plate (a simply-supported rectangle, Kirchhoff). A pluck releases a static displacement and a strike injects velocity (a hammer blow); lateral plucks excite flexural bar modes, not a rod's longitudinal ones. For bar and beam the physical parameters are <at>length</at>, <at>elements</at>, <at>youngs</at>, <at>density</at>, <at>area</at> and <at>inertia</at>. A string is <at>length</at>, <at>tension</at> (N), <at>density</at> and <at>area</at> (wire cross-section, mu = rho A); a rod is the beam's set minus <at>inertia</at>. For membrane they are <at>widthx</at>, <at>heighty</at>, <at>width</at>, <at>height</at>, <at>tension</at> and <at>density</at> (mass per area); membrane shapes are a 1D scan of the horizontal centerline, so modes with a vertical node there are silent. A tube is <at>length</at>, <at>radius</at> (end correction) and <at>temperature</at>; a plate is <at>width</at>, <at>height</at>, <at>thickness</at>, <at>youngs</at>, <at>density</at> and <at>poisson</at>. Damping is a constant modal ratio (<at>damping</at> 0.001 is a bell, 0.02 a metal bar, 0.03 to 0.08 a drum head, 0.05 wood) plus optional Rayleigh terms: <at>dampalpha</at> falls with frequency (boundary and clamp losses) and <at>dampbeta</at> grows with frequency (air and internal losses -- drum heads want 0.03 to 0.1); each is the additional damping ratio at 1 kHz. Outlet 0 sends the modal parameter matrix (plane 0 = frequency in Hz, plane 1 = decay rate); outlet 1 sends the mode shapes (rows = a position scan, 0 to 1, columns = modes). mlmat.modal~ expects them as its two matrix inputs. Large meshes take seconds to solve: bang explicitly rather than on attribute changes. A new bang while solving is ignored."};
+
+    // --- structure ---
+    // (the attribute is named "structure", not "type": the mop wrap
+    // installs the standard jit-matrix "type" attribute on the max
+    // wrapper, and a same-named attribute would be swallowed by it)
+    attribute<min::symbol> type { this, "structure", "bar",
+        description {
+            "Structure to solve: bar, beam, membrane, string, rod, tube or plate. Bar is a free-free flexural beam (marimba-style), beam a fixed-free cantilever, membrane a rectangle fixed on all edges, string a wire under tension fixed at both ends, rod a free-free longitudinal wave guide excited by axial strikes, tube an air column (stopped with @sealed), plate a simply-supported rectangle."
+        },
+        range {"bar", "beam", "membrane", "string", "rod", "tube", "plate"}
+    };
+
+    // --- beam / bar parameters ---
+    attribute<double> length { this, "length", 0.6,
+        description {
+            "Bar, beam, string, rod or tube length in meters."
+        },
+        range {0.01, 100.0}
+    };
+
+    attribute<int, threadsafe::no, limit::clamp> elements { this, "elements", 32,
+        description {
+            "Number of 1D elements for bar, beam, string or rod (more is more accurate and slower)."
+        },
+        range {4, 128}
+    };
+
+    attribute<double> youngs { this, "youngs", 2.0e11,
+        description {
+            "Young's modulus in Pa (bar, beam and rod)."
+        },
+        range {1.0e4, 1.0e12}
+    };
+
+    attribute<double> density { this, "density", 7850.0,
+        description {
+            "Density in kg per cubic meter (bar, beam, rod, string wire and plate) or kg per square meter (membrane)."
+        },
+        range {1.0, 20000.0}
+    };
+
+    attribute<double> area { this, "area", 1.8e-4,
+        description {
+            "Cross-section area in square meters (bar, beam and rod; for a string the wire cross-section, e.g. 5e-8 for a 0.010 inch steel wire)."
+        },
+        range {1.0e-6, 1.0}
+    };
+
+    attribute<double> inertia { this, "inertia", 5.4e-10,
+        description {
+            "Second moment of area in meters to the fourth (bar and beam). For a rectangle of width w and thickness t use w times t cubed over 12."
+        },
+        range {1.0e-12, 1.0}
+    };
+
+    // --- membrane parameters ---
+    attribute<int, threadsafe::no, limit::clamp> widthx { this, "widthx", 12,
+        description {
+            "Membrane interior nodes along x."
+        },
+        range {2, 40}
+    };
+
+    attribute<int, threadsafe::no, limit::clamp> heighty { this, "heighty", 8,
+        description {
+            "Membrane interior nodes along y."
+        },
+        range {2, 40}
+    };
+
+    attribute<double> width { this, "width", 0.5,
+        description {
+            "Membrane width in meters (x direction)."
+        },
+        range {0.01, 100.0}
+    };
+
+    attribute<double> height { this, "height", 0.3,
+        description {
+            "Membrane height in meters (y direction)."
+        },
+        range {0.01, 100.0}
+    };
+
+    attribute<double> tension { this, "tension", 500.0,
+        description {
+            "Membrane tension in N per meter; string tension in N."
+        },
+        range {0.1, 1.0e6}
+    };
+
+    // --- solve parameters ---
+    attribute<double> damping { this, "damping", 0.002,
+        description {
+            "Constant modal damping ratio: 0.001 rings like a bell, 0.02 a metal bar, 0.03 to 0.08 a drum head, 0.05 wood, 0.2 heavily damped."
+        },
+        range {1.0e-5, 1.0}
+    };
+
+    attribute<double> dampalpha { this, "dampalpha", 0.0,
+        description {
+            "Rayleigh damping that falls with frequency (boundary and clamp losses, e.g. a bar on a soft mount): the additional damping ratio at 1 kHz, ten times larger at 100 Hz. 0 disables."
+        },
+        range {0.0, 10.0}
+    };
+
+    attribute<double> dampbeta { this, "dampbeta", 0.0,
+        description {
+            "Rayleigh damping that grows with frequency (air and internal losses, dominant in drum heads): the additional damping ratio at 1 kHz, ten times smaller at 100 Hz. 0 disables."
+        },
+        range {0.0, 10.0}
+    };
+
+    // --- tube parameters ---
+    attribute<double> radius { this, "radius", 0.01,
+        description {
+            "Tube inner radius in meters, for the open-end correction (+0.6 r per open end)."
+        },
+        range {0.0001, 1.0}
+    };
+
+    attribute<double> temperature { this, "temperature", 20.0,
+        description {
+            "Air temperature in degrees Celsius for a tube: the speed of sound is 331.3 + 0.606 times the temperature."
+        },
+        range {-50.0, 100.0}
+    };
+
+    attribute<bool, threadsafe::no> sealed { this, "sealed", false,
+        description {
+            "For a tube: seal one end (a stopped pipe -- odd harmonics only)."
+        }
+    };
+
+    // --- plate parameters ---
+    attribute<double> thickness { this, "thickness", 0.003,
+        description {
+            "Plate thickness in meters."
+        },
+        range {0.0001, 0.1}
+    };
+
+    attribute<double> poisson { this, "poisson", 0.3,
+        description {
+            "Poisson's ratio of the plate material; most metals 0.3."
+        },
+        range {0.0, 0.49}
+    };
+
+    attribute<int, threadsafe::no, limit::clamp> count { this, "count", 32,
+        description {
+            "Number of modes to output (the lowest ones)."
+        },
+        range {1, 1024}
+    };
+
+    attribute<int, threadsafe::no, limit::clamp> shapepositions { this, "shapepositions", 128,
+        description {
+            "Number of position samples in the mode-shape matrix."
+        },
+        range {2, 1024}
+    };
+
+    // jit class: a generator mop with no matrix inputs and two
+    // float64 matrix outputs (this replaces min's default mop setup)
+    message<> jitclass_setup { this, "jitclass_setup",
+        MIN_FUNCTION {
+            max::t_class* c = args[0];
+            auto* mop = static_cast<max::t_object*>(max::jit_object_new(max::_jit_sym_jit_mop, -1, 2));
+            max::jit_mop_single_type(mop, max::_jit_sym_float64);
+            max::jit_class_addadornment(c, mop);
+            // a generator never runs matrix_calc; registered
+            // defensively so nothing can crash if it is invoked
+            max::jit_class_addmethod(c, reinterpret_cast<max::method>(mlmat_modal_matrix_calc),
+                                     "matrix_calc", max::A_CANT, 0);
+            return {};
+        }
+    };
+
+    message<> maxclass_setup { this, "maxclass_setup",
+        MIN_FUNCTION {
+            max::t_class* c = args[0];
+            const long flags = max::MAX_JIT_MOP_FLAGS_OWN_OUTPUTMATRIX
+                             | max::MAX_JIT_MOP_FLAGS_OWN_JIT_MATRIX;
+            max::max_jit_class_mop_wrap(c, this_jit_class, flags);
+            max::max_jit_class_wrap_standard(c, this_jit_class, 0);
+            max::class_addmethod(c, reinterpret_cast<max::method>(mlmat_modal_assist),
+                                 "assist", max::A_CANT, 0);
+            // with OWN_OUTPUTMATRIX, bang arrives as the
+            // "outputmatrix" method: usurp it to start the async
+            // solve (the results are pushed out by the delivery
+            // timer, not here)
+            char outputmatrix[] = "outputmatrix";
+            max::max_jit_class_addmethod_usurp_low(c,
+                reinterpret_cast<max::method>(mlmat_modal_outputmatrix), outputmatrix);
+            return {};
+        }
+    };
+
+    // the canonical custom-mop sequence (see AGENTS.md and
+    // max.jit.mop.h): max_jit_mop_new appends the max wrapper as the
+    // final message argument, and inside the jit object maxobj() is
+    // the jit object -- link the two FIRST or the wrapper and the
+    // jit object are never connected (no outlets, no attribute
+    // forwarding, crash in jit_error_code)
+    message<> mop_setup { this, "mop_setup",
+        MIN_FUNCTION {
+            max::t_object* x = args.empty()
+                ? maxob_from_jitob(min::object_base::maxobj())
+                : static_cast<max::t_object*>(args.back());
+            max::t_object* o = min::object_base::maxobj();
+            max::max_jit_obex_jitob_set(x, o);
+
+            m_max_wrapper = x;   // the delivery timer's output path needs it
+
+            max::max_jit_obex_dumpout_set(x, max::outlet_new(x, nullptr));
+            const max::t_jit_err e1 = max::max_jit_mop_setup(x);
+            const max::t_jit_err e2 = max::max_jit_mop_inputs(x);
+            const max::t_jit_err e3 = max::max_jit_mop_outputs(x);
+            if (e1 || e2 || e3)
+                cerr << "mop setup error " << e1 << "/" << e2 << "/" << e3 << endl;
+            return {};
+        }
+    };
+
+    // required by the matrix_operator templates; this object drives
+    // its output matrices itself (never per-cell)
+    template<typename matrix_type>
+    matrix_type calc_cell(matrix_type input, const min::matrix_info& info, min::matrix_coord& position)
+    {
+        matrix_type output;
+        return output;
+    }
+
+    // main-thread delivery of worker results: fill the mop's output
+    // matrices and push them out of the matrix outlets
+    timer<timer_options::defer_delivery> m_publish_timer { this,
+        MIN_FUNCTION {
+            publish_results();
+            return {};
+        }
+    };
+
+    mlmat_modal_decompose() = default;
+
+    ~mlmat_modal_decompose()
+    {
+        // wait for any in-flight solve (it touches `this` via the stash)
+        if (m_worker.joinable())
+            m_worker.join();
+    }
+
+    // bang: snapshot all parameters on the main thread; the worker
+    // never touches min attributes. called from the usurped
+    // "outputmatrix" method (see maxclass_setup)
+    void start_solve()
+    {
+        request_t req;
+        req.is_bar = (type == min::symbol("bar"));
+        req.is_beam = (type == min::symbol("beam"));
+        req.is_membrane = (type == min::symbol("membrane"));
+        req.is_string = (type == min::symbol("string"));
+        req.is_rod = (type == min::symbol("rod"));
+        req.is_tube = (type == min::symbol("tube"));
+        req.is_plate = (type == min::symbol("plate"));
+        if (!req.is_bar && !req.is_beam && !req.is_membrane && !req.is_string
+            && !req.is_rod && !req.is_tube && !req.is_plate) {
+            cerr << "structure must be bar, beam, membrane, string, rod, tube or plate." << endl;
+            return;
+        }
+
+        req.length = length;
+        req.elements = elements;
+        req.youngs = youngs;
+        req.density = density;
+        req.area = area;
+        req.inertia = inertia;
+        req.widthx = widthx;
+        req.heighty = heighty;
+        req.width = width;
+        req.height = height;
+        req.tension = tension;
+        req.damping = damping;
+        req.dampalpha = dampalpha;
+        req.dampbeta = dampbeta;
+        req.radius = radius;
+        req.temperature = temperature;
+        req.sealed = sealed;
+        req.thickness = thickness;
+        req.poisson = poisson;
+        req.count = count;
+        req.shapepositions = shapepositions;
+
+        // one solve at a time; a previous worker is guaranteed
+        // finished (it clears the flag last), so join is instant
+        if (m_solving.exchange(true)) {
+            cerr << "a solve is already in progress, bang ignored." << endl;
+            return;
+        }
+        if (m_worker.joinable())
+            m_worker.join();
+        m_worker = std::thread([this, req]() { solve_worker(req); });
+    }
+
+private:
+    // everything the worker needs, snapshotted on the main thread
+    // (no default member initializers: the bang handler sets every
+    // field, and in-class lambdas need the type complete earlier)
+    struct request_t {
+        bool is_bar, is_beam, is_membrane, is_string, is_rod, is_tube, is_plate;
+        double length, youngs, density, area, inertia, width, height,
+               tension, damping;
+        double dampalpha, dampbeta;
+        double radius, temperature, thickness, poisson;
+        bool sealed;
+        int elements, widthx, heighty, count, shapepositions;
+    };
+
+    // the worker's result, handed to the main thread through the timer
+    struct result_t {
+        std::string type_name;
+        std::string error;
+        std::vector<double> freqs;
+        std::vector<double> sigmas;
+        arma::mat shapes;      // (shapepositions x modes), already resampled
+    };
+
+    std::thread m_worker;
+    std::atomic<bool> m_solving { false };
+    std::mutex m_result_mutex;
+    result_t m_result;
+
+    // the max wrapper (stored during mop_setup; the delivery timer
+    // outputs through it)
+    max::t_object* m_max_wrapper = nullptr;
+
+    // the worker: PURE armadillo, no Max/jit calls whatsoever
+    static void solve_worker_impl(const request_t& req, result_t& res)
+    {
+        arma::mat K, M;
+        mlmat::modal::modal_solution_t solution;
+
+        if (req.is_bar || req.is_beam) {
+            mlmat::modal::beam_params_t p;
+            p.elements = static_cast<size_t>(req.elements);
+            p.length = req.length;
+            p.youngs = req.youngs;
+            p.density = req.density;
+            p.area = req.area;
+            p.inertia = req.inertia;
+            p.free_free = req.is_bar;
+            mlmat::modal::build_beam(p, K, M);
+            res.error = mlmat::modal::solve_modal(K, M, static_cast<size_t>(req.count),
+                                                  req.damping, req.dampalpha, req.dampbeta,
+                                                  solution);
+            if (!res.error.empty())
+                return;
+            res.type_name = req.is_bar ? "bar" : "beam";
+            res.shapes = mlmat::modal::resample_beam_shapes(
+                solution.shapes, static_cast<size_t>(req.shapepositions));
+        } else if (req.is_string) {
+            mlmat::modal::string_params_t p;
+            p.nodes = static_cast<size_t>(req.elements);
+            p.length = req.length;
+            p.tension = req.tension;
+            p.density = req.density;
+            p.area = req.area;
+            mlmat::modal::build_string(p, K, M);
+            res.error = mlmat::modal::solve_modal(K, M, static_cast<size_t>(req.count),
+                                                  req.damping, req.dampalpha, req.dampbeta,
+                                                  solution);
+            if (!res.error.empty())
+                return;
+            res.type_name = "string";
+            res.shapes = mlmat::modal::resample_node_shapes(
+                solution.shapes, static_cast<size_t>(req.shapepositions));
+        } else if (req.is_rod) {
+            mlmat::modal::rod_params_t p;
+            p.springs = static_cast<size_t>(req.elements);
+            p.length = req.length;
+            p.youngs = req.youngs;
+            p.density = req.density;
+            p.area = req.area;
+            mlmat::modal::build_rod(p, K, M);
+            res.error = mlmat::modal::solve_modal(K, M, static_cast<size_t>(req.count),
+                                                  req.damping, req.dampalpha, req.dampbeta,
+                                                  solution);
+            if (!res.error.empty())
+                return;
+            res.type_name = "rod";
+            res.shapes = mlmat::modal::resample_node_shapes(
+                solution.shapes, static_cast<size_t>(req.shapepositions));
+        } else if (req.is_tube) {
+            mlmat::modal::tube_params_t p;
+            p.nodes = static_cast<size_t>(req.elements);
+            p.length = req.length;
+            p.radius = req.radius;
+            p.temperature = req.temperature;
+            p.sealed = req.sealed;
+            mlmat::modal::build_tube(p, K, M);
+            res.error = mlmat::modal::solve_modal(K, M, static_cast<size_t>(req.count),
+                                                  req.damping, req.dampalpha, req.dampbeta,
+                                                  solution);
+            if (!res.error.empty())
+                return;
+            res.type_name = req.sealed ? "tube (stopped)" : "tube";
+            res.shapes = mlmat::modal::resample_node_shapes(
+                solution.shapes, static_cast<size_t>(req.shapepositions));
+        } else if (req.is_plate) {
+            mlmat::modal::plate_params_t p;
+            p.nx = static_cast<size_t>(req.widthx);
+            p.ny = static_cast<size_t>(req.heighty);
+            p.width = req.width;
+            p.height = req.height;
+            p.thickness = req.thickness;
+            p.youngs = req.youngs;
+            p.density = req.density;
+            p.poisson = req.poisson;
+            mlmat::modal::build_plate(p, K, M);
+            res.error = mlmat::modal::solve_modal(K, M, static_cast<size_t>(req.count),
+                                                  req.damping, req.dampalpha, req.dampbeta,
+                                                  solution);
+            if (!res.error.empty())
+                return;
+            res.type_name = "plate";
+            res.shapes = mlmat::modal::resample_membrane_shapes(
+                solution.shapes, p.nx, p.ny, static_cast<size_t>(req.shapepositions));
+        } else {
+            mlmat::modal::membrane_params_t p;
+            p.nx = static_cast<size_t>(req.widthx);
+            p.ny = static_cast<size_t>(req.heighty);
+            p.width = req.width;
+            p.height = req.height;
+            p.tension = req.tension;
+            p.density = req.density;
+            mlmat::modal::build_membrane(p, K, M);
+            res.error = mlmat::modal::solve_modal(K, M, static_cast<size_t>(req.count),
+                                                  req.damping, req.dampalpha, req.dampbeta,
+                                                  solution);
+            if (!res.error.empty())
+                return;
+            res.type_name = "membrane";
+            res.shapes = mlmat::modal::resample_membrane_shapes(
+                solution.shapes, p.nx, p.ny, static_cast<size_t>(req.shapepositions));
+        }
+
+        res.freqs = std::move(solution.freqs);
+        res.sigmas = std::move(solution.sigmas);
+    }
+
+    void solve_worker(const request_t& req)
+    {
+        result_t res;
+        solve_worker_impl(req, res);
+        {
+            std::lock_guard<std::mutex> lock(m_result_mutex);
+            m_result = std::move(res);   // newest result wins
+        }
+        m_publish_timer.delay(0.0);       // hand off to the main thread
+        m_solving.store(false);           // worker's very last act
+    }
+
+    // lock one of the mop's output matrices, resize it to `want`
+    // when needed, and return its data pointer (read `actual` for
+    // the strides: dimstride is in BYTES). main thread only; the
+    // caller must restore the lock
+    static max::uchar* prepare_output(max::t_object* matrix,
+                                      const max::t_jit_matrix_info& want,
+                                      max::t_jit_matrix_info& actual,
+                                      void*& savelock)
+    {
+        savelock = max::object_method(matrix, max::_jit_sym_lock, reinterpret_cast<void*>(1));
+        max::t_jit_matrix_info cur{};
+        max::object_method(matrix, max::_jit_sym_getinfo, &cur);
+        if (cur.type != want.type || cur.planecount != want.planecount
+            || cur.dimcount != want.dimcount || cur.dim[0] != want.dim[0]
+            || cur.dim[1] != want.dim[1]) {
+            max::t_jit_matrix_info set = want;
+            max::object_method(matrix, max::_jit_sym_setinfo, &set);
+        }
+        max::object_method(matrix, max::_jit_sym_getinfo, &actual);
+        max::uchar* data = nullptr;
+        max::object_method(matrix, max::_jit_sym_getdata, &data);
+        return data;
+    }
+
+    // main thread only: consume the worker's result, fill the mop's
+    // output matrices and push them out
+    void publish_results()
+    {
+        result_t res;
+        {
+            std::lock_guard<std::mutex> lock(m_result_mutex);
+            res = std::move(m_result);
+        }
+        if (!res.error.empty()) {
+            cerr << res.error.c_str() << endl;
+            return;
+        }
+
+        const size_t n_modes = res.freqs.size();
+        const long n_positions = static_cast<long>(res.shapes.n_rows);
+
+        // a successful solve always yields at least one mode
+        // (solve_modal reports "no non-rigid modes found." otherwise)
+        if (n_modes == 0 || n_positions < 2) {
+            cerr << "empty modal result (" << n_modes << " modes, "
+                 << n_positions << " positions); not publishing." << endl;
+            return;
+        }
+
+        if (!m_max_wrapper) {
+            cerr << "the mop is not set up yet." << endl;
+            return;
+        }
+        auto* mop = static_cast<max::t_object*>(
+            max::max_jit_obex_adornment_get(m_max_wrapper, max::_jit_sym_jit_mop));
+        auto* outputs = static_cast<max::t_object*>(
+            max::object_method(mop, max::gensym("getoutputlist")));
+        auto* modal_io = static_cast<max::t_object*>(
+            max::object_method(outputs, max::gensym("getindex"), 0));
+        auto* shapes_io = static_cast<max::t_object*>(
+            max::object_method(outputs, max::gensym("getindex"), 1));
+        auto* modal_m = modal_io
+            ? static_cast<max::t_object*>(max::object_method(modal_io, max::gensym("getmatrix")))
+            : nullptr;
+        auto* shapes_m = shapes_io
+            ? static_cast<max::t_object*>(max::object_method(shapes_io, max::gensym("getmatrix")))
+            : nullptr;
+        if (!modal_m || !shapes_m) {
+            cerr << "the output matrices are not ready." << endl;
+            return;
+        }
+
+        bool ok = true;
+
+        // --- modal parameter matrix: 2-plane, jit dim (modes, 1) ---
+        {
+            max::t_jit_matrix_info want{};
+            want.type = max::_jit_sym_float64;
+            want.planecount = 2;
+            want.dimcount = 2;
+            want.dim[0] = static_cast<long>(n_modes);
+            want.dim[1] = 1;
+            max::t_jit_matrix_info info;
+            void* savelock = nullptr;
+            max::uchar* data = prepare_output(modal_m, want, info, savelock);
+            if (!data) {
+                cerr << "the modal parameter matrix has no data." << endl;
+                ok = false;
+            } else {
+                // dimstride is in BYTES: step on uchar* and cast per cell
+                for (size_t i = 0; i < n_modes; ++i) {
+                    auto* cell = reinterpret_cast<double*>(data + i * info.dimstride[0]);
+                    cell[0] = res.freqs[i];
+                    cell[1] = res.sigmas[i];
+                }
+            }
+            max::object_method(modal_m, max::_jit_sym_lock, savelock);
+        }
+
+        // --- mode-shape matrix: 1-plane, jit dim (modes, positions);
+        // rows scan the position (byte strides) ---
+        {
+            max::t_jit_matrix_info want{};
+            want.type = max::_jit_sym_float64;
+            want.planecount = 1;
+            want.dimcount = 2;
+            want.dim[0] = static_cast<long>(n_modes);
+            want.dim[1] = n_positions;
+            max::t_jit_matrix_info info;
+            void* savelock = nullptr;
+            max::uchar* data = prepare_output(shapes_m, want, info, savelock);
+            if (!data) {
+                cerr << "the mode-shape matrix has no data." << endl;
+                ok = false;
+            } else {
+                for (long p = 0; p < n_positions; ++p) {
+                    auto* row = reinterpret_cast<double*>(data + p * info.dimstride[1]);
+                    for (size_t m = 0; m < n_modes; ++m)
+                        row[m] = res.shapes(static_cast<arma::uword>(p),
+                                            static_cast<arma::uword>(m));
+                }
+            }
+            max::object_method(shapes_m, max::_jit_sym_lock, savelock);
+        }
+
+        if (!ok)
+            return;
+
+        // push both matrices out of the matrix outlets: each sends
+        // "jit_matrix <name>" -- what mlmat.modal~ and any Jitter
+        // object expects
+        max::max_jit_mop_outputmatrix(m_max_wrapper);
+
+        // console summary (T60 from the envelope decay rate)
+        const double T60 = (res.freqs[0] > 0.0 && res.sigmas[0] > 0.0)
+            ? std::log(1000.0) / res.sigmas[0]
+            : 0.0;
+        cout << res.type_name.c_str() << ", " << n_modes
+             << " modes, fundamental " << res.freqs[0] << " Hz, T60 "
+             << T60 << " s" << endl;
+    }
+};
+
+MIN_EXTERNAL(mlmat_modal_decompose);
+
+// the mop machinery never drives matrix_calc (a generator with no
+// matrix inputs); registered defensively in jitclass_setup
+max::t_jit_err mlmat_modal_matrix_calc(max::t_object* x, max::t_object* inputs, max::t_object* outputs)
+{
+    return max::JIT_ERR_NONE;
+}
+
+// bang arrives here: with MAX_JIT_MOP_FLAGS_OWN_OUTPUTMATRIX the
+// max wrapper's "outputmatrix" method is usurped by maxclass_setup,
+// so a bang starts the async solve. the worker's results are pushed
+// out by the delivery timer (publish_results)
+void mlmat_modal_outputmatrix(max_jit_wrapper* x)
+{
+    auto* jitob = static_cast<minwrap<mlmat_modal_decompose>*>(max::max_jit_obex_jitob_get(x));
+    jitob->m_min_object.start_solve();
+}
+
+void mlmat_modal_assist(void* x, void* b, long io, long index, char* s)
+{
+    if (io == 1)
+        snprintf(s, 64, "messages");
+    else {
+        switch (index) {
+            case 0: snprintf(s, 64, "(matrix) modal parameters: plane 0 = freq Hz, plane 1 = decay 1/s"); break;
+            case 1: snprintf(s, 64, "(matrix) mode shapes: rows = position scan, columns = modes"); break;
+            default: snprintf(s, 64, "dumpout"); break;
+        }
+    }
+}

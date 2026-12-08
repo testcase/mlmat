@@ -1,0 +1,523 @@
+/// @file
+/// The shared modal-physics core behind mlmat.modal_decompose and the
+/// modal regression tests: FEM assembly for flexural beams (free-free
+/// "bar" and fixed-free cantilever "beam"), fixed rectangular
+/// membranes, and the 1D string (transverse, under tension) and rod
+/// (longitudinal, free-free), plus the modal solve (Cholesky
+/// reduction + symmetric eigensolve). Pure armadillo, no min-api --
+/// so the test harness can grade the numerics against the
+/// closed-form solutions.
+///
+/// The closed forms used by tests/modal:
+///   beam (Euler-Bernoulli, free-free / fixed-free): the characteristic
+///     equation cosh(beta)cos(beta) = +/-1; omega = beta^2/L^2 sqrt(EI/(rho A))
+///   membrane (fixed rectangle, finite-difference discrete system):
+///     omega_mn^2 = (T/mu) [4 sin^2(m pi / (2(nx+1))) / dx^2 + same for y]
+///     (the exact eigenvalues OF THE DISCRETE system; converging to the
+///     continuum pi sqrt(T/mu) sqrt((m/W)^2+(n/H)^2) as the grid refines)
+///   string (transverse, fixed ends, exact chain spectrum):
+///     omega_n^2 = (T/mu) 4 sin^2(n pi / (2(N+1))) / dx^2
+///   rod (longitudinal, free-free chain):
+///     omega_n^2 = 4 (k/m) sin^2(n pi / (2(N+1)))
+///   tube (air column; open-open and stopped, exact chain spectra):
+///     omega_n^2 = c^2 4 sin^2(n pi/(2(N+1)))/dx^2, stopped
+///     omega_n^2 = c^2 4 sin^2((2n-1) pi/(2(2N+1)))/dx^2
+///   plate (simply-supported Kirchhoff; the discrete biharmonic is
+///     exactly the square of the Dirichlet Laplacian):
+///     omega_mn^2 = D lambda_mn^2 / (rho h), lambda_mn the exact
+///     5-point Laplacian eigenvalues
+///
+/// @license    Use of this source code is governed by the MIT License found in the License.md file.
+
+#pragma once
+
+#include <armadillo>
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+namespace mlmat {
+namespace modal {
+
+/// parameters of a 1D flexural structure (Euler-Bernoulli beam)
+struct beam_params_t {
+    size_t elements = 32;   ///< number of beam elements
+    double length = 0.6;    ///< m
+    double youngs = 2.0e11; ///< Young's modulus, Pa
+    double density = 7850.; ///< kg / m^3
+    double area = 1.8e-4;   ///< cross-section area, m^2
+    double inertia = 5.4e-10; ///< second moment of area, m^4
+    bool free_free = true;  ///< true: free-free (bar); false: fixed-free (cantilever)
+};
+
+/// parameters of a rectangular membrane, fixed on all edges
+struct membrane_params_t {
+    size_t nx = 12;          ///< interior nodes along x
+    size_t ny = 8;           ///< interior nodes along y
+    double width = 0.5;      ///< m
+    double height = 0.3;     ///< m
+    double tension = 500.;   ///< N / m
+    double density = 0.2;    ///< mass per area, kg / m^2
+};
+
+/// a solved modal set: frequencies, decay rates and (unresampled)
+/// mode shapes at the structure's degrees of freedom
+struct modal_solution_t {
+    std::vector<double> freqs;  ///< Hz
+    std::vector<double> sigmas; ///< envelope decay rates (sigma = zeta * omega), 1/s
+    arma::mat shapes;           ///< (dof x modes), max-abs normalized
+};
+
+/// assemble the beam stiffness and mass matrices (Hermite elements,
+/// 2 DOF per node: deflection + rotation). for the cantilever the
+/// fixed-end DOFs are eliminated.
+inline void build_beam(const beam_params_t& p, arma::mat& K, arma::mat& M)
+{
+    const size_t nodes = p.elements + 1;
+    const size_t dofs = 2 * nodes;
+    const double Le = p.length / double(p.elements);
+    const double EI = p.youngs * p.inertia;
+    const double rhoA = p.density * p.area;
+
+    // Hermite beam element matrices (any FEM text; the classic 4x4 pair)
+    arma::mat Ke = arma::zeros<arma::mat>(4, 4);
+    arma::mat Me = arma::zeros<arma::mat>(4, 4);
+    const double c3 = EI / (Le * Le * Le);
+    Ke(0, 0) = 12 * c3;  Ke(0, 1) = 6 * c3 * Le;   Ke(0, 2) = -12 * c3;  Ke(0, 3) = 6 * c3 * Le;
+    Ke(1, 0) = 6 * c3 * Le; Ke(1, 1) = 4 * c3 * Le * Le; Ke(1, 2) = -6 * c3 * Le; Ke(1, 3) = 2 * c3 * Le * Le;
+    Ke(2, 0) = -12 * c3; Ke(2, 1) = -6 * c3 * Le;  Ke(2, 2) = 12 * c3;   Ke(2, 3) = -6 * c3 * Le;
+    Ke(3, 0) = 6 * c3 * Le; Ke(3, 1) = 2 * c3 * Le * Le; Ke(3, 2) = -6 * c3 * Le; Ke(3, 3) = 4 * c3 * Le * Le;
+
+    const double m3 = rhoA * Le / 420.;
+    Me(0, 0) = 156 * m3;  Me(0, 1) = 22 * m3 * Le;  Me(0, 2) = 54 * m3;   Me(0, 3) = -13 * m3 * Le;
+    Me(1, 0) = 22 * m3 * Le; Me(1, 1) = 4 * m3 * Le * Le; Me(1, 2) = 13 * m3 * Le; Me(1, 3) = -3 * m3 * Le * Le;
+    Me(2, 0) = 54 * m3;   Me(2, 1) = 13 * m3 * Le;  Me(2, 2) = 156 * m3;  Me(2, 3) = -22 * m3 * Le;
+    Me(3, 0) = -13 * m3 * Le; Me(3, 1) = -3 * m3 * Le * Le; Me(3, 2) = -22 * m3 * Le; Me(3, 3) = 4 * m3 * Le * Le;
+
+    size_t ndofs = dofs;
+    if (!p.free_free)
+        ndofs = dofs - 2; // fixed end (DOFs 0 and 1) eliminated
+
+    K = arma::zeros<arma::mat>(ndofs, ndofs);
+    M = arma::zeros<arma::mat>(ndofs, ndofs);
+
+    for (size_t e = 0; e < p.elements; ++e) {
+        const size_t doff[4] = { 2 * e, 2 * e + 1, 2 * e + 2, 2 * e + 3 };
+        for (size_t a = 0; a < 4; ++a) {
+            for (size_t b = 0; b < 4; ++b) {
+                const size_t ia = doff[a];
+                const size_t ib = doff[b];
+                if (!p.free_free) {
+                    if (ia < 2 || ib < 2)
+                        continue;
+                }
+                const size_t row = p.free_free ? ia : ia - 2;
+                const size_t col = p.free_free ? ib : ib - 2;
+                K(row, col) += Ke(a, b);
+                M(row, col) += Me(a, b);
+            }
+        }
+    }
+}
+
+/// assemble the fixed rectangular membrane (5-point Laplacian via edge
+/// stiffnesses, consistent diagonal mass)
+inline void build_membrane(const membrane_params_t& p, arma::mat& K, arma::mat& M)
+{
+    const size_t n = p.nx * p.ny;
+    const double dx = p.width / double(p.nx + 1);
+    const double dy = p.height / double(p.ny + 1);
+    const double kx = p.tension * dy / dx; // horizontal edge stiffness
+    const double ky = p.tension * dx / dy; // vertical edge stiffness
+    const double mass = p.density * dx * dy;
+
+    K = arma::zeros<arma::mat>(n, n);
+    M = mass * arma::eye<arma::mat>(n, n);
+
+    auto idx = [&](size_t i, size_t j) { return i * p.ny + j; };
+    for (size_t i = 0; i < p.nx; ++i) {
+        for (size_t j = 0; j < p.ny; ++j) {
+            const size_t c = idx(i, j);
+
+            // Dirichlet boundaries: every interior node is tied to its
+            // four neighbors INCLUDING the fixed edges, so the
+            // diagonal is 2 kx + 2 ky everywhere (the fixed-edge
+            // springs contribute their full stiffness to the diagonal
+            // with no off-diagonal -- omitting them turns K into a
+            // graph Laplacian: singular, with a zero mode and a
+            // free-boundary spectrum)
+            if (i == 0)
+                K(c, c) += kx;               // left fixed edge
+            if (i == p.nx - 1)
+                K(c, c) += kx;               // right fixed edge
+            if (j == 0)
+                K(c, c) += ky;               // bottom fixed edge
+            if (j == p.ny - 1)
+                K(c, c) += ky;               // top fixed edge
+
+            // interior edges: [[k, -k], [-k, k]]
+            if (i > 0) {
+                K(c, c) += kx;
+                K(c, idx(i - 1, j)) -= kx;
+                K(idx(i - 1, j), c) -= kx;
+                K(idx(i - 1, j), idx(i - 1, j)) += kx;
+            }
+            if (j > 0) {
+                K(c, c) += ky;
+                K(c, idx(i, j - 1)) -= ky;
+                K(idx(i, j - 1), c) -= ky;
+                K(idx(i, j - 1), idx(i, j - 1)) += ky;
+            }
+        }
+    }
+}
+
+/// parameters of a 1D string under tension (fixed at both ends)
+struct string_params_t {
+    size_t nodes = 32;       ///< interior FD nodes
+    double length = 0.65;    ///< m
+    double tension = 80.0;   ///< N
+    double density = 7850.;  ///< wire material, kg / m^3
+    double area = 5.0e-8;    ///< wire cross-section, m^2 (mu = rho * A)
+};
+
+/// parameters of a free-free rod (1D longitudinal waves)
+struct rod_params_t {
+    size_t springs = 32;     ///< number of FD elements
+    double length = 0.6;     ///< m
+    double youngs = 2.0e11;  ///< Young's modulus, Pa
+    double density = 7850.;  ///< kg / m^3
+    double area = 1.8e-4;    ///< cross-section, m^2
+};
+
+/// assemble the fixed-end string (1D wave equation): tridiagonal
+/// stiffness T/dx, diagonal mass mu*dx. the discrete spectrum has
+/// the exact closed form omega_n^2 = (T/mu) 4 sin^2(n pi/(2(N+1)))
+/// / dx^2, converging to the continuum omega_n = n pi/L sqrt(T/mu).
+inline void build_string(const string_params_t& p, arma::mat& K, arma::mat& M)
+{
+    const size_t n = p.nodes;
+    const double dx = p.length / double(n + 1);
+    const double mu = p.density * p.area;   // kg / m
+    const double k = p.tension / dx;
+    const double m = mu * dx;
+
+    K = arma::zeros<arma::mat>(n, n);
+    M = m * arma::eye<arma::mat>(n, n);
+    for (size_t i = 0; i < n; ++i) {
+        K(i, i) = 2.0 * k;
+        if (i > 0) {
+            K(i, i - 1) -= k;
+            K(i - 1, i) -= k;
+        }
+    }
+}
+
+/// assemble the free-free rod (1D longitudinal waves) as an exact
+/// mass-spring chain: N springs of EA/dx, N+1 equal masses totalling
+/// rho A L. the discrete spectrum has the exact closed form
+/// omega_n^2 = 4 (k/m) sin^2(n pi / (2(N+1))), n = 1..N, plus one
+/// rigid mode (uniform translation) that solve_modal filters;
+/// converging to the continuum omega_n = n pi/L sqrt(E/rho).
+inline void build_rod(const rod_params_t& p, arma::mat& K, arma::mat& M)
+{
+    const size_t n = p.springs + 1;   // masses
+    const double dx = p.length / double(p.springs);
+    const double k = p.youngs * p.area / dx;
+    const double m = p.density * p.area * p.length / double(n);   // exact total mass
+
+    K = arma::zeros<arma::mat>(n, n);
+    M = m * arma::eye<arma::mat>(n, n);
+    for (size_t i = 0; i < p.springs; ++i) {
+        K(i, i) += k;
+        K(i + 1, i + 1) += k;
+        K(i, i + 1) -= k;
+        K(i + 1, i) -= k;
+    }
+}
+
+/// parameters of an air column (tube; open at both ends, or a
+/// stopped pipe with one sealed end)
+struct tube_params_t {
+    size_t nodes = 32;          ///< interior FD nodes
+    double length = 0.5;         ///< m, physical length
+    double radius = 0.01;        ///< m, inner radius (end correction)
+    double temperature = 20.0;  ///< degrees Celsius (c = 331.3 + 0.606 T)
+    bool sealed = false;        ///< one end closed: odd harmonics only
+};
+
+/// parameters of a simply-supported rectangular plate (Kirchhoff)
+struct plate_params_t {
+    size_t nx = 12;             ///< interior nodes along x
+    size_t ny = 8;              ///< interior nodes along y
+    double width = 0.5;         ///< m
+    double height = 0.3;        ///< m
+    double thickness = 0.003;   ///< m
+    double youngs = 2.0e11;     ///< Pa
+    double density = 7850.;     ///< kg / m^3
+    double poisson = 0.3;       ///< dimensionless
+};
+
+/// assemble the air column of a tube (pressure formulation: an open
+/// end is a pressure node, a sealed end reflects). the effective
+/// length includes the open-end correction (+0.6 r per open end).
+/// exact discrete spectra: open-open omega_n^2 = c^2 4 sin^2(n pi /
+/// (2(N+1)))/dx^2 (harmonic), stopped omega_n^2 = c^2 4 sin^2((2n-1)
+/// pi / (2(2N+1)))/dx^2 (odd harmonics only).
+inline void build_tube(const tube_params_t& p, arma::mat& K, arma::mat& M)
+{
+    const size_t n = p.nodes;
+    const double c = 331.3 + 0.606 * p.temperature;
+    const double leff = p.length + 0.6 * p.radius * (p.sealed ? 1.0 : 2.0);
+    const double dx = p.sealed ? leff / double(n + 0.5) : leff / double(n + 1);
+
+    K = arma::zeros<arma::mat>(n, n);
+    M = arma::zeros<arma::mat>(n, n);
+    const double kk = 1.0 / (dx * dx);
+    for (size_t i = 0; i < n; ++i) {
+        // the sealed end's node carries a Neumann ghost (half the
+        // diagonal); every other node sees the open-end Dirichlet
+        K(i, i) = (p.sealed && i == n - 1) ? kk : 2.0 * kk;
+        M(i, i) = 1.0 / (c * c);
+        if (i > 0) {
+            K(i, i - 1) -= kk;
+            K(i - 1, i) -= kk;
+        }
+    }
+}
+
+/// assemble the simply-supported rectangular plate (Kirchhoff). for
+/// simply-supported edges (w = 0 AND laplacian(w) = 0 on the
+/// boundary) the discrete biharmonic is EXACTLY the square of the
+/// Dirichlet 5-point Laplacian, so K = D L^2 with the exact discrete
+/// spectrum omega_mn^2 = D lambda_mn^2 / (rho h), lambda_mn the exact
+/// Laplacian eigenvalues -- converging to the Navier continuum
+/// omega_mn = pi^2 sqrt(D/(rho h)) ((m/W)^2 + (n/H)^2). free edges
+/// are NOT modeled (they are the research-literature hard case).
+inline void build_plate(const plate_params_t& p, arma::mat& K, arma::mat& M)
+{
+    const size_t n = p.nx * p.ny;
+    const double dx = p.width / double(p.nx + 1);
+    const double dy = p.height / double(p.ny + 1);
+    const double D = p.youngs * std::pow(p.thickness, 3)
+                   / (12.0 * (1.0 - p.poisson * p.poisson));
+
+    arma::mat L = arma::zeros<arma::mat>(n, n);
+    auto idx = [&](size_t i, size_t j) { return i * p.ny + j; };
+    for (size_t i = 0; i < p.nx; ++i) {
+        for (size_t j = 0; j < p.ny; ++j) {
+            const size_t c = idx(i, j);
+            L(c, c) += 2.0 / (dx * dx) + 2.0 / (dy * dy);
+            if (i > 0) {
+                L(c, idx(i - 1, j)) -= 1.0 / (dx * dx);
+                L(idx(i - 1, j), c) -= 1.0 / (dx * dx);
+            }
+            if (j > 0) {
+                L(c, idx(i, j - 1)) -= 1.0 / (dy * dy);
+                L(idx(i, j - 1), c) -= 1.0 / (dy * dy);
+            }
+        }
+    }
+    K = D * L * L;
+    M = (p.density * p.thickness) * arma::eye<arma::mat>(n, n);
+}
+
+/// solve the generalized symmetric eigenproblem K phi = omega^2 M phi,
+/// apply damping (constant + Rayleigh terms, each Rayleigh attribute
+/// reading as the additional ratio at 1 kHz: alpha falls with
+/// frequency -- boundary/clamp losses; beta grows with frequency --
+/// air and internal losses), normalize shapes, keep the lowest
+/// `count` non-rigid modes. returns an error string on failure.
+inline std::string solve_modal(const arma::mat& K, const arma::mat& M,
+                               size_t count, double damping_zeta,
+                               double damping_alpha, double damping_beta,
+                               modal_solution_t& out)
+{
+    if (K.n_rows != K.n_cols || M.n_rows != M.n_cols || K.n_rows != M.n_rows)
+        return "internal matrix size mismatch.";
+    if (!K.is_symmetric())
+        return "stiffness matrix is not symmetric.";
+    if (!M.is_sympd())
+        return "mass matrix is not symmetric positive definite.";
+
+    // Cholesky reduction to a standard symmetric problem:
+    //   M = L L^T,  A = L^-1 K L^-T,  A psi = lambda psi,  phi = L^-T psi
+    arma::mat L;
+    if (!arma::chol(L, M, "lower"))
+        return "mass matrix Cholesky failed.";
+
+    const arma::mat Y = arma::solve(arma::trimatl(L), K);          // L^-1 K
+    const arma::mat A = arma::solve(arma::trimatl(L), Y.t()).t();  // Y L^-T
+
+    arma::vec eigval;
+    arma::mat eigvec;
+    if (!arma::eig_sym(eigval, eigvec, A))
+        return "eigensolve failed.";
+
+    // physical shapes: phi = L^-T psi
+    const arma::mat phi = arma::solve(arma::trimatu(L.t()), eigvec);
+
+    // collect the lowest non-rigid modes ascending (free-free
+    // structures carry two zero-frequency rigid modes). rigid modes
+    // compute to roundoff scale (~ lambda_max * eps_machine * n), so
+    // the filter is relative at machine level -- a coarser threshold
+    // would eat real low modes on fine meshes, where lambda_max grows
+    // like the mesh spacing to the fourth power (observed: 1e-9 *
+    // lambda_max swallowed a 9.98 Hz fundamental at 64 elements)
+    out.freqs.clear();
+    out.sigmas.clear();
+    const double lam_max = (eigval.size() ? eigval.max() : 0.0);
+    const double eps = std::max(1e-30, 1e-11 * std::abs(lam_max));
+    std::vector<arma::uword> kept;
+    for (arma::uword i = 0; i < eigval.n_elem && kept.size() < count; ++i) {
+        if (eigval(i) <= eps)
+            continue;
+        const double omega = std::sqrt(eigval(i));
+        const double f = omega / (2.0 * M_PI);
+        double zeta = damping_zeta;
+        if (damping_alpha != 0.)
+            zeta += damping_alpha * (1000. / f);
+        if (damping_beta != 0.)
+            zeta += damping_beta * (f / 1000.);
+        if (zeta > 0.999)
+            zeta = 0.999;   // over/critically damped: clamp
+        out.freqs.push_back(f);
+        out.sigmas.push_back(zeta * omega);
+        kept.push_back(i);
+    }
+    if (kept.empty())
+        return "no non-rigid modes found.";
+    const arma::uvec idx = arma::conv_to<arma::uvec>::from(kept);
+    out.shapes = phi.cols(idx);
+
+    // max-abs normalize each shape
+    for (arma::uword c = 0; c < out.shapes.n_cols; ++c) {
+        const double m = arma::abs(out.shapes.col(c)).max();
+        if (m > 0.)
+            out.shapes.col(c) /= m;
+    }
+    return {};
+}
+
+/// max-abs normalize each column (mode) of a resampled position
+/// scan. the eigenproblem normalizes over ALL degrees of freedom --
+/// for a Hermite beam those include rotations, which run beta/L
+/// larger than the deflections, so without this the deflection scan
+/// sits at ~1/8 scale (hit in testing: plucks measured ~60x too
+/// quiet). call after resampling, on the deflection scan only.
+inline void normalize_shape_columns(arma::mat& out)
+{
+    for (arma::uword c = 0; c < out.n_cols; ++c) {
+        const double m = arma::abs(out.col(c)).max();
+        if (m > 0.)
+            out.col(c) /= m;
+    }
+}
+
+/// resample single-dof-per-node 1D shapes (string / rod) onto the
+/// normalized position grid with cubic Hermite interpolation and
+/// finite-difference tangents. input: (nodes x modes); output:
+/// (positions x modes), max-abs normalized per mode.
+inline arma::mat resample_node_shapes(const arma::mat& node_shapes, size_t n_positions)
+{
+    const size_t nodes = node_shapes.n_rows;
+    const size_t modes = node_shapes.n_cols;
+
+    arma::mat out(n_positions, modes, arma::fill::zeros);
+    if (nodes < 2 || n_positions < 2)
+        return out;
+
+    const double step = 1.0 / double(n_positions - 1);
+    const double node_step = 1.0 / double(nodes - 1);
+
+    for (size_t p = 0; p < n_positions; ++p) {
+        const double x = double(p) * step;
+        const double t = x / node_step;
+        long i0 = std::min<long>(static_cast<long>(t), static_cast<long>(nodes) - 2);
+        long i1 = i0 + 1;
+        double f = t - double(i0);
+        if (i0 < 0) { i0 = 0; i1 = 1; f = 0.; }
+        f = std::max(0., std::min(1., f));
+
+        // cubic Hermite tangents from finite differences of samples
+        const auto slope = [&](long i) {
+            const long a = std::max<long>(i - 1, 0);
+            const long b = std::min<long>(i + 1, static_cast<long>(nodes) - 1);
+            return arma::conv_to<arma::rowvec>::from(
+                       (node_shapes.row(b) - node_shapes.row(a)) / double(b - a));
+        };
+        const arma::rowvec m0 = slope(i0) * node_step;
+        const arma::rowvec m1 = slope(i1) * node_step;
+        const arma::rowvec v0 = node_shapes.row(i0);
+        const arma::rowvec v1 = node_shapes.row(i1);
+        const double f2 = f * f;
+        const double f3 = f2 * f;
+        out.row(p) = v0 * (2. * f3 - 3. * f2 + 1.)
+                   + m0 * (f3 - 2. * f2 + f)
+                   + v1 * (-2. * f3 + 3. * f2)
+                   + m1 * (f3 - f2);
+    }
+
+    normalize_shape_columns(out);
+    return out;
+}
+
+/// resample a beam's deflection DOFs onto a normalized position grid
+/// with cubic Hermite interpolation. input: one shape per column
+/// (DOF x modes, even rows = node deflections); output: (positions x
+/// modes), max-abs normalized per mode.
+inline arma::mat resample_beam_shapes(const arma::mat& dof_shapes, size_t n_positions)
+{
+    const size_t nodes = dof_shapes.n_rows / 2;
+    const size_t modes = dof_shapes.n_cols;
+
+    // deflection values at the nodes, normalized x in [0, 1]
+    arma::mat node_shapes(nodes, modes);
+    for (size_t r = 0; r < nodes; ++r)
+        node_shapes.row(r) = dof_shapes.row(2 * r);
+
+    return resample_node_shapes(node_shapes, n_positions);
+}
+
+/// resample a membrane's shapes onto a 1D position scan: the
+/// horizontal centerline, position 0 to 1 = left to right. input:
+/// (nx*ny x modes) row-major node grid; output: (positions x
+/// modes), max-abs normalized per mode.
+inline arma::mat resample_membrane_shapes(const arma::mat& node_shapes,
+                                          size_t nx, size_t ny,
+                                          size_t n_positions)
+{
+    const size_t modes = node_shapes.n_cols;
+    arma::mat out(n_positions, modes, arma::fill::zeros);
+    // a one-node-thin grid has nothing to interpolate (and ny == 1
+    // would index row -1 below)
+    if (nx < 2 || ny < 2)
+        return out;
+
+    // bilinear samples along the centerline
+    const double ymid = double(ny - 1) / 2.0;
+    const long j0 = std::min<long>(static_cast<long>(ymid), static_cast<long>(ny) - 2);
+    const long j1 = std::min<long>(j0 + 1, static_cast<long>(ny) - 1);
+    const double fy = std::max(0., std::min(1., ymid - double(j0)));
+
+    for (size_t p = 0; p < n_positions; ++p) {
+        const double x = double(p) / std::max(1.0, double(n_positions - 1));
+        const double t = x * double(nx - 1);
+        const long i0 = std::min<long>(static_cast<long>(t), static_cast<long>(nx) - 2);
+        const long i1 = std::min<long>(i0 + 1, static_cast<long>(nx) - 1);
+        const double fx = std::max(0., std::min(1., t - double(i0)));
+
+        const auto at = [&](long i, long j) {
+            return node_shapes.row(static_cast<size_t>(i) * ny + static_cast<size_t>(j));
+        };
+        out.row(p) = (at(i0, j0) * (1. - fx) + at(i1, j0) * fx) * (1. - fy)
+                    + (at(i0, j1) * (1. - fx) + at(i1, j1) * fx) * fy;
+    }
+
+    normalize_shape_columns(out);
+    return out;
+}
+
+} // namespace modal
+} // namespace mlmat
