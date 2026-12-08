@@ -313,6 +313,25 @@ inline void excite_fire(const excite_params_t& p, excite_state_t& s, double velo
     s.z = std::max(p.stroke, 0.0);
 }
 
+/// the Mass object: the first-order frequency perturbation of a
+/// point (or windowed) mass loading the structure -- touch's
+/// frequency-domain twin, the same shape^2 projection detuning
+/// instead of damping. a mass m at the contact point shifts mode k
+/// by omega_k^2 -> omega_k^2 * (1 - (m / M_k) * shape_k(pos)^2),
+/// exact to O((m/M)^2) -- tests/modal pins it against a true
+/// re-solve of the loaded structure. returns the multiplicative
+/// OMEGA factor. a heavy mass squeezes the mode toward dc (clamped
+/// at a factor of 0.1) but never inverts it; m <= 0 is exactly free.
+inline double mass_detune_factor(double m, double modal_mass, double shape_value)
+{
+    if (m <= 0.0 || modal_mass <= 0.0)
+        return 1.0;
+    const double x = (m / modal_mass) * shape_value * shape_value;
+    if (x >= 0.99)
+        return 0.1;
+    return std::sqrt(1.0 - x);
+}
+
 /// the structure's displacement at the contact point, from the
 /// bank's resonator states and the (windowed) shape gains: one dot
 /// product. y1 holds the bank's per-mode outputs.
@@ -462,6 +481,26 @@ inline double excite_step(const excite_params_t& p, excite_state_t& s, double d,
     }
 
     case excite_type::bow: {
+        // a stationary bow is LIFTED: speed exactly 0 returns no
+        // force. without this the pressed stationary bow is not
+        // silent -- the friction's steep zone near zero slip is a
+        // ~N*mu/eps conductance damper, and the explicit coupling
+        // with the FOH bank CHATTERS when the system parks in that
+        // zone (a sample-rate limit cycle that rectifies into the
+        // modes at ~10% of the song's level -- found simulating
+        // modal~'s exact loop: the song at speed 0.05 sustained an
+        // rms floor of 1.8e-6 after switching to exactly 0, flat for
+        // seconds; the coupled tests never caught it because their
+        // modal masses were heavy, and the Helmholtz stick PASSES
+        // through the steep zone too fast to chatter -- only parking
+        // in it does). real players stop bowing by lifting;
+        // pressure 0 also lifts (pinned). NOTE a one-pole on the
+        // force was tried as a general chatter kill and REVERTED: it
+        // moved the small-speed chatter down into its own passband
+        // and perturbed the pinned Helmholtz cycle -- the musical
+        // song masks the residual small-speed whisper anyway
+        if (p.speed == 0.0)
+            return 0.0;
         // the friction law: force opposes the slip velocity
         // (structure velocity at the contact minus bow speed), with
         // the standard smooth coefficient curve mu(v) = mu_d +

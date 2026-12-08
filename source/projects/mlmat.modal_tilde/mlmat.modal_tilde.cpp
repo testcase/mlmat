@@ -51,7 +51,7 @@ public:
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal_decompose, mlmat.oscbank~, resonator~, oscbank~" };
-    MIN_DISCUSSION  {"Feed the left (signal) inlet an excitation force: each mode is driven proportionally to the mode shape at <at>strikepos</at>. The pluck message (pluck position amplitude [tilt]) releases a static displacement at that position: amp is the fundamental's displacement and higher modes start (f1/fk)^tilt down. tilt 2.0 (the default) is the interior-displacement release (the physical 1/n^2 spectrum, soft and fingertip-dark); 1.0 is the bridge-transduction balance real string instruments have (their body is driven by the shape slope at the bridge, one power brighter); 0.0 is flat. The strike message injects velocity (a hammer blow) whose modal content is flat in frequency. The output is the sum of the ringing modes weighted by the mode shapes at <at>pickpos</at>. The modes themselves come as matrices from mlmat.modal_decompose: connect its parameter and shape outlets directly to this object's two matrix inlets -- either matrix into either inlet, routing is by content (a 2-plane 2d matrix is the parameters; a 1-plane 2d matrix is a 1D shape scan; a 1-plane 3d matrix is a 2D node grid). Membrane and plate shapes are the full 2D node grid, so every mode is strikeable anywhere on the surface: the strike, pick and touch positions are 1 or 2 values -- along the length for 1D structures, (x, y) points on membrane and plate (one value sets x and keeps y, two values set both). Damping lives in the parameter matrix (plane 1), so damping changes mean re-solving or editing the matrix. A live touch (<at>touchpos</at>, <at>touchdepth</at>) emulates a finger resting on the structure: each mode's decay rate gains touchdepth times its squared shape value there, so modes with an antinode at the touch are choked and modes with a node keep ringing -- a harmonic touch. <at>transpose</at> retunes the whole bank uniformly, what a tension change does, applied to the ringing sound. Modes whose shape amplitude at the strike position is (near) zero are skipped from synthesis, and decayed modes fall out of the active list: cost tracks the actual ring. The parameter matrix carries the modal masses on plane 2 (mlmat.modal_decompose publishes them), which anchor the physical objects: <at>ex1type</at> places a contact object on the structure -- bounce (a free mass resting on it, rattling under gravity), hammer (fired by the strike message, amplitude as velocity in m/s, with felt stiffness <at>ex1stiff</at> in N/mm and losses <at>ex1damp</at>), gravstrike (a hammer that falls back after the blow), disturb / disturb2 (fixed barriers at <at>ex1dist</at> mm off the rest plane -- a buzz, one- or two-sided) and bow (friction-coupled, <at>ex1speed</at> m/s and <at>ex1pressure</at> N; the self-oscillation lives near slip speed, so bow speed around 0.02 to 0.1 works). The object couples through the mode shapes at <at>ex1pos</at> averaged over a spatial window <at>ex1width</at> (a felt face, a fingertip: modes shorter than the window are suppressed). With a 2-plane parameter matrix (no mass plane) the objects still run but the physical units are nominal. A second pickup reads the same resonators at <at>pickpos2</at> from the second signal outlet -- two pickup positions make the clavinet-style phase comb, and each pickup has a window (<at>pickwidth</at>, <at>pick2width</at>) like a wide pickup face."};
+    MIN_DISCUSSION  {"Feed the left (signal) inlet an excitation force: each mode is driven proportionally to the mode shape at <at>strikepos</at>. The pluck message (pluck position amplitude [tilt]) releases a static displacement at that position: amp is the fundamental's displacement and higher modes start (f1/fk)^tilt down. tilt 2.0 (the default) is the interior-displacement release (the physical 1/n^2 spectrum, soft and fingertip-dark); 1.0 is the bridge-transduction balance real string instruments have (their body is driven by the shape slope at the bridge, one power brighter); 0.0 is flat. The strike message injects velocity (a hammer blow) whose modal content is flat in frequency. The output is the sum of the ringing modes weighted by the mode shapes at <at>pickpos</at>. The modes themselves come as matrices from mlmat.modal_decompose: connect its parameter and shape outlets directly to this object's two matrix inlets -- either matrix into either inlet, routing is by content (a 2-plane 2d matrix is the parameters; a 1-plane 2d matrix is a 1D shape scan; a 1-plane 3d matrix is a 2D node grid). Membrane and plate shapes are the full 2D node grid, so every mode is strikeable anywhere on the surface: the strike, pick and touch positions are 1 or 2 values -- along the length for 1D structures, (x, y) points on membrane and plate (one value sets x and keeps y, two values set both). Damping lives in the parameter matrix (plane 1), so damping changes mean re-solving or editing the matrix. A live touch (<at>touchpos</at>, <at>touchdepth</at>) emulates a finger resting on the structure: each mode's decay rate gains touchdepth times its squared shape value there, so modes with an antinode at the touch are choked and modes with a node keep ringing -- a harmonic touch. <at>transpose</at> retunes the whole bank uniformly, what a tension change does, applied to the ringing sound. Modes whose shape amplitude at the strike position is (near) zero are skipped from synthesis, and decayed modes fall out of the active list: cost tracks the actual ring. The parameter matrix carries the modal masses on plane 2 (mlmat.modal_decompose publishes them), which anchor the physical objects: <at>ex1type</at> places a contact object on the structure -- bounce (a free mass resting on it, rattling under gravity), hammer (fired by the strike message, amplitude as velocity in m/s, with felt stiffness <at>ex1stiff</at> in N/mm and losses <at>ex1damp</at>), gravstrike (a hammer that falls back after the blow), disturb / disturb2 (fixed barriers at <at>ex1dist</at> mm off the rest plane -- a buzz, one- or two-sided) and bow (friction-coupled, <at>ex1speed</at> m/s and <at>ex1pressure</at> N; the self-oscillation lives near slip speed, so bow speed around 0.02 to 0.1 works). The object couples through the mode shapes at <at>ex1pos</at> averaged over a spatial window <at>ex1width</at> (a felt face, a fingertip: modes shorter than the window are suppressed). With a 2-plane parameter matrix (no mass plane) the objects still run but the physical units are nominal. A second pickup reads the same resonators at <at>pickpos2</at> from the second signal outlet -- two pickup positions make the clavinet-style phase comb, and each pickup has a window (<at>pickwidth</at>, <at>pick2width</at>) like a wide pickup face. The Mass object (<at>masspos</at>, <at>mass</at> in grams, <at>masswidth</at>) is the touch's frequency-domain twin: a mass loading the structure detunes each mode by its squared shape value there, so antinode modes sag flat while node modes stay put -- inharmonic, and a rich sound when masspos is modulated along the ringing structure."};
 
     // --- attributes ---
     // positions are 1 or 2 values: along the length for 1D
@@ -118,6 +118,37 @@ public:
             "Depth of the live touch in 1/s. Each mode's decay rate gains touchdepth times its squared shape value at the touch position: modes with an antinode there are choked, modes with a node are spared (a harmonic touch); 0 releases, 100 a fast choke, 5 a light finger."
         },
         range {0.0, 10000.0}
+    };
+
+    // --- the Mass object: touch's frequency-domain twin ---
+    attribute<std::vector<number>> masspos { this, "masspos", {0.5, 0.5},
+        description {
+            "Position of the Mass object: along the length for 1D structures, an (x, y) point for membrane and plate. One value sets x and keeps y; two values set both."
+        },
+        range {0.0, 1.0},
+        setter { MIN_FUNCTION {
+            const double x = args.size() > 0
+                ? std::max(0.0, std::min(1.0, static_cast<double>(args[0]))) : m_massobj_x;
+            const double y = args.size() > 1
+                ? std::max(0.0, std::min(1.0, static_cast<double>(args[1]))) : m_massobj_y;
+            m_massobj_x = x;
+            m_massobj_y = y;
+            return {atom(x), atom(y)};
+        } }
+    };
+
+    attribute<double, threadsafe::no, limit::clamp> mass { this, "mass", 0.0,
+        description {
+            "The Mass object's mass in grams, loading the structure at masspos. Each mode's frequency falls by the first-order perturbation: modes with an antinode there sag flat (inharmonic), modes with a node stay put. Modulate masspos along the structure while it rings for the moving-mass glissando. 0 removes the object."
+        },
+        range {0.0, 10000.0}
+    };
+
+    attribute<double, threadsafe::no, limit::clamp> masswidth { this, "masswidth", 0.0,
+        description {
+            "Width of the Mass object in normalized position units -- a strip of lead tape instead of a point. 0 is a point."
+        },
+        range {0.0, 1.0}
     };
 
     attribute<double> transpose { this, "transpose", 1.0,
@@ -249,7 +280,7 @@ public:
 
     attribute<double, threadsafe::no, limit::clamp> ex1speed { this, "ex1speed", 0.05,
         description {
-            "Bow speed in m per s. The self-oscillation lives in the friction curve's negative-slope zone, so musical bow speeds are around the stick-slip scale, roughly 0.01 to 0.2."
+            "Bow speed in m per s. 0 lifts the bow (exactly silent); the self-oscillation lives in the friction curve's negative-slope zone, so musical bow speeds are around the stick-slip scale, roughly 0.01 to 0.2."
         },
         range {0.0, 5.0}
     };
@@ -355,6 +386,16 @@ public:
         }
     };
 
+    // NOTE: there is deliberately NO "mass" message. a message<>
+    // registered under the same name as an attribute CLOBBERS the
+    // attribute's method slot in min's registration -- the corrupted
+    // slot silently dropped every @mass and "mass N" set in one build
+    // and crashed attr_args_process at instantiation in the next
+    // (found via the crash report: wrapper_method_generic with a
+    // garbage symbol, from wrapper_new's @args processing). "mass N"
+    // messages route to the attribute automatically, the same way
+    // ex1mass / touchdepth do; set masspos with its own message.
+
     // --- the audio processing ---
     void operator()(audio_bundle input, audio_bundle output)
     {
@@ -386,21 +427,31 @@ public:
         const ModalData& D = *(S.data);
 
         // resonator coefficients: recompute when the snapshot, sample
-        // rate, live touch (x, y, depth, width) or transpose changes
-        // (per mode: exp/cos, on the audio thread but only at
-        // transitions -- cheap)
+        // rate, live touch (x, y, depth, width), the Mass object
+        // (x, y, grams, width) or transpose changes (per mode:
+        // exp/cos, on the audio thread but only at transitions --
+        // cheap)
         const double tpos = m_touch_x;
         const double tdepth = static_cast<double>(touchdepth);
         const double twidth = static_cast<double>(touchwidth);
+        const double mval = static_cast<double>(mass) * 1.0e-3;   // grams -> kg
+        const double mwid = static_cast<double>(masswidth);
         const double tr = static_cast<double>(transpose);
         if (S.data.get() != m_last_data || sr != m_last_sr
             || tpos != m_last_touch_pos || m_touch_y != m_last_touch_y
             || tdepth != m_last_touch_depth || twidth != m_last_touch_width
+            || mval != m_last_massobj_val
+            || m_massobj_x != m_last_massobj_x || m_massobj_y != m_last_massobj_y
+            || mwid != m_last_massobj_width
             || tr != m_last_transpose) {
             m_last_touch_pos = tpos;
             m_last_touch_y = m_touch_y;
             m_last_touch_depth = tdepth;
             m_last_touch_width = twidth;
+            m_last_massobj_val = mval;
+            m_last_massobj_x = m_massobj_x;
+            m_last_massobj_y = m_massobj_y;
+            m_last_massobj_width = mwid;
             m_last_transpose = tr;
             recompute_coefficients(D, sr);
             m_last_data = S.data.get();
@@ -408,7 +459,8 @@ public:
             m_last_strike = -1.0; // force a gain refresh too
             m_last_pick = -1.0;
             m_last_pick2 = -1.0;
-            m_ex_refresh = true;  // the ex gains and eff_mass ride the data
+            m_ex_refresh = true;  // the ex gains and eff_mass ride the
+                                  // data AND the perturbed modal masses
         }
 
         // excitation/pickup gains from the mode shapes: recompute when
@@ -490,13 +542,14 @@ public:
             // the structure's effective mass at the contact, as the
             // engine's stability caps want it: 1 / sum(sg^2 / M_k)
             // over the ACTIVE modes (above-Nyquist modes cannot
-            // carry the contact)
+            // carry the contact). M_k is the LOADED modal mass -- a
+            // Mass object near the contact stiffens it correctly
             double inv = 0.0;
             for (size_t k = 0; k < D.n_modes; ++k) {
                 if (!m_mode_active[k])
                     continue;
                 const double g = m_ex_gain[k];
-                const double mk = k < D.masses.size() ? D.masses[k] : 1.0;
+                const double mk = k < m_mode_mass.size() ? m_mode_mass[k] : 1.0;
                 if (mk > 0.0)
                     inv += g * g / mk;
             }
@@ -654,8 +707,17 @@ private:
     double m_last_touch_y = -2.0;
     double m_last_touch_depth = -1.0;
     double m_last_touch_width = -1.0;
+    double m_last_massobj_val = -1.0;   // kg (the audio-side copy)
+    double m_last_massobj_x = -1.0;
+    double m_last_massobj_y = -1.0;
+    double m_last_massobj_width = -1.0;
     double m_last_transpose = -1.0;
     std::vector<size_t> m_block_list;
+    std::vector<double> m_mode_mass;   // the LOADED modal masses (the
+                                       // Mass object included), from
+                                       // recompute_coefficients: the
+                                       // physical force path and the
+                                       // excite eff_mass use these
 
     // the contact object: parameters rebuilt at vector boundaries,
     // state audio-owned (it must survive matrix flips, like the
@@ -683,6 +745,8 @@ private:
     double m_pick2_y = 0.5;
     double m_touch_x = 0.5;
     double m_touch_y = 0.5;
+    double m_massobj_x = 0.5;
+    double m_massobj_y = 0.5;
     double m_ex_x = 0.5;
     double m_ex_y = 0.5;
     int m_ex_type_mirror = 0;   // excite_type as int (ex1type's setter maps it)
@@ -760,9 +824,30 @@ private:
         if (tdepth > 0.0)
             shape_gains_windowed(grid_of(D), m_touch_x, m_touch_y,
                                   static_cast<double>(touchwidth), tg);
+        // the Mass object: a point (or windowed) mass loading the
+        // structure -- touch's frequency-domain twin. the
+        // first-order perturbation detunes each mode by its (windowed)
+        // shape value at the mass position, and the loaded modal mass
+        // M_k + m*shape^2 feeds the physical force path (a hammer
+        // near the mass feels it)
+        std::vector<double> msg;
+        const double mval = static_cast<double>(mass) * 1.0e-3;   // grams -> kg
+        if (mval > 0.0)
+            shape_gains_windowed(grid_of(D), m_massobj_x, m_massobj_y,
+                                  static_cast<double>(masswidth), msg);
+        m_mode_mass.assign(n, 1.0);
         for (size_t k = 0; k < n; ++k) {
-            const double omega = 2.0 * M_PI * D.freqs[k] * ratio;
-            if (D.freqs[k] * ratio >= nyq || omega <= 0.0) {
+            const double sg_m = (mval > 0.0) ? msg[k] : 0.0;
+            const double mk = k < D.masses.size() ? D.masses[k] : 1.0;
+            if (!(mk > 0.0))
+                continue;
+            m_mode_mass[k] = mk + mval * sg_m * sg_m;   // the loaded modal mass
+            const double omega = 2.0 * M_PI * D.freqs[k] * ratio
+                * mlmat::modal::mass_detune_factor(mval, mk, sg_m);
+            // the Nyquist guard uses the DETUNED frequency: a mode
+            // squeezed below Nyquist by a heavy Mass object is
+            // legitimately back in range
+            if (omega >= 2.0 * M_PI * nyq || omega <= 0.0) {
                 m_mode_active[k] = 0;
                 continue;
             }
@@ -792,12 +877,13 @@ private:
             // gain (1 - a1 - a2) / (M_k omega^2) -- (1 - a1 - a2) is
             // this resonator's own DC gain denominator, so statics
             // are exact under held force (the FOH convention the
-            // coupled engine tests run). the modal masses come from
-            // the parameter matrix's plane 2 (1.0 for legacy 2-plane
-            // matrices -- the objects still run, in nominal units)
-            const double mk = k < D.masses.size() ? D.masses[k] : 1.0;
-            const double denom = mk * omega * omega;
-            m_ex_force[k] = (denom > 0.0 && mk > 0.0)
+            // coupled engine tests run). M_k is the LOADED modal mass
+            // (the Mass object included): a hammer near the mass
+            // feels it. the masses come from the parameter matrix's
+            // plane 2 (1.0 for legacy 2-plane matrices -- the objects
+            // still run, in nominal units)
+            const double denom = m_mode_mass[k] * omega * omega;
+            m_ex_force[k] = (denom > 0.0)
                 ? (1.0 - m_a1[k] - m_a2[k]) / denom
                 : 0.0;
         }

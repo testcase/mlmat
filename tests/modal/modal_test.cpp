@@ -29,6 +29,7 @@
 //     mode; node samples land on the resampled grid proportionally
 
 #include "../../source/projects/shared/mlmat_modal_physics.hpp"
+#include "../../source/projects/shared/mlmat_modal_excite.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -331,6 +332,36 @@ static void test_string_and_rod()
         check_close(sol.masses[i], mu * sp.length / 2.0 / (smax * smax), 1e-6, what);
     }
 
+    // the Mass object's first-order perturbation against a true
+    // re-solve: attach a point mass to the chain at an interior
+    // node, re-solve the exact eigenproblem, and compare the true
+    // shifted frequencies with mass_detune_factor's predictions
+    // (agreement to O((m/M)^2) -- second-order mode mixing is the
+    // residual). also pins the clamp and the m <= 0 free case
+    {
+        const size_t node = 7;            // some interior node
+        const double m_attach = 1.0e-5;   // ~8% of the string's modal masses
+        arma::mat M_loaded = M;
+        M_loaded(node, node) += m_attach;
+        mlmat::modal::modal_solution_t loaded;
+        check(mlmat::modal::solve_modal(K, M_loaded, 8, 0.01, 0.0, 0.0, loaded).empty(),
+              "loaded string solve succeeds");
+        for (size_t i = 0; i < sol.freqs.size(); ++i) {
+            const double sg = sol.shapes(node, i);   // the string's shape at the node
+            const double f_pred = sol.freqs[i]
+                * mlmat::modal::mass_detune_factor(m_attach, sol.masses[i], sg);
+            char what[128];
+            std::snprintf(what, sizeof(what), "loaded string mode %zu vs first-order", i);
+            check_close(loaded.freqs[i], f_pred, 0.02, what);
+        }
+        check(mlmat::modal::mass_detune_factor(0.0, 1.0, 1.0) == 1.0,
+              "mass object: zero mass is exactly free");
+        check_close(mlmat::modal::mass_detune_factor(100.0, 1.0, 1.0), 0.1, 1e-12,
+                    "mass object: heavy mass clamps at 0.1");
+        check(mlmat::modal::mass_detune_factor(0.5, 1.0, 0.0) == 1.0,
+              "mass object: a node position is untouched");
+    }
+
     arma::mat rs = mlmat::modal::resample_node_shapes(sol.shapes, 129);
     check(rs.n_rows == 129 && rs.n_cols == sol.shapes.n_cols, "string resample dimensions");
     check_close(arma::abs(rs.col(0)).max(), 1.0, 1e-12, "string resample max-abs normalization");
@@ -547,6 +578,7 @@ static void test_plate()
                    / (12.0 * (1.0 - pp.poisson * pp.poisson));
     const double scale = std::sqrt(D / (pp.density * pp.thickness)) / (2.0 * M_PI);
     std::vector<double> analytic;
+    std::vector<std::pair<double, double>> mass_expected;   // (freq, modal mass)
     for (size_t m = 1; m <= pp.nx; ++m)
         for (size_t n = 1; n <= pp.ny; ++n) {
             const double lam = 4.0 * std::sin(m * M_PI / (2.0 * (pp.nx + 1)))
@@ -554,8 +586,24 @@ static void test_plate()
                              + 4.0 * std::sin(n * M_PI / (2.0 * (pp.ny + 1)))
                                         * std::sin(n * M_PI / (2.0 * (pp.ny + 1))) / (dy * dy);
             analytic.push_back(scale * lam);
+            // modal mass in the published (grid max-abs) convention:
+            // rho h * W * H / 4 / (grid max)^2 -- the pin that would
+            // have caught the 721-kg cell-area bug (with M = rho h I
+            // the masses came out 1/(dx dy) = 780x too heavy, and no
+            // test noticed because only frequencies were pinned)
+            double smx = 0.0, smy = 0.0;
+            for (size_t i = 1; i <= pp.nx; ++i)
+                smx = std::max(smx, std::abs(std::sin(m * M_PI * double(i)
+                                                      / double(pp.nx + 1))));
+            for (size_t j = 1; j <= pp.ny; ++j)
+                smy = std::max(smy, std::abs(std::sin(n * M_PI * double(j)
+                                                      / double(pp.ny + 1))));
+            const double smax = smx * smy;
+            mass_expected.emplace_back(scale * lam,
+                pp.density * pp.thickness * pp.width * pp.height / 4.0 / (smax * smax));
         }
     std::sort(analytic.begin(), analytic.end());
+    std::sort(mass_expected.begin(), mass_expected.end());
 
     const size_t ncheck = std::min<size_t>(sol.freqs.size(), 20);
     for (size_t i = 0; i < ncheck; ++i) {
@@ -567,6 +615,14 @@ static void test_plate()
     const double f11 = M_PI * M_PI * std::sqrt(D / (pp.density * pp.thickness))
         * (1.0 / (pp.width * pp.width) + 1.0 / (pp.height * pp.height)) / (2.0 * M_PI);
     check_close(sol.freqs[0], f11, 0.05, "plate fundamental near Navier continuum");
+
+    // the modal masses, paired through the plate's own frequency
+    // ordering (by lambda, not by lambda^2)
+    for (size_t i = 0; i < sol.freqs.size(); ++i) {
+        char what[128];
+        std::snprintf(what, sizeof(what), "plate mode %zu modal mass", i);
+        check_close(sol.masses[i], mass_expected[i].second, 1e-6, what);
+    }
 
     // the raw node grid is what the decompose publishes: max-abs
     // normalized per mode

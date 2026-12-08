@@ -340,8 +340,18 @@ inline void build_plate(const plate_params_t& p, arma::mat& K, arma::mat& M)
             }
         }
     }
-    K = D * L * L;
-    M = (p.density * p.thickness) * arma::eye<arma::mat>(n, n);
+    // BOTH matrices carry the cell area dx*dy: the frequencies are
+    // unchanged (the areas cancel in K/M -- the pure-FD form
+    // K = D L^2, M = rho h I gives the same spectrum), but the modal
+    // masses come out in PHYSICAL kg instead of per-area units.
+    // this was the 721-kg trap: with M = rho h I the published modal
+    // mass is rho h * sum(v^2) -- exactly 1/(dx dy) = 780x too heavy
+    // for the default grid -- which silently broke every physical
+    // force calculation on plates (a bowed plate could never
+    // sustain; found while measuring the bowed-plate patch defaults)
+    const double cell = dx * dy;
+    K = D * cell * L * L;
+    M = (p.density * p.thickness * cell) * arma::eye<arma::mat>(n, n);
 }
 
 /// parameters of a circular membrane (a drum head), fixed at the rim

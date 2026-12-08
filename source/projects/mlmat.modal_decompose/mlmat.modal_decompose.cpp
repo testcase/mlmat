@@ -152,11 +152,11 @@ public:
         range {0.001, 1.0e6}
     };
 
-    attribute<double> inertia { this, "inertia", 540.0,
+    attribute<double> inertia { this, "inertia", 0.0,
         description {
-            "Second moment of area in mm to the fourth (bar and beam). For a string, nonzero adds bending stiffness (the stiff-string shimmer; a round wire of diameter d in mm uses pi d^4 over 64). For a rectangle of width w and thickness t in mm use w times t cubed over 12."
+            "Second moment of area in mm to the fourth. 0 (the default) is the ideal string or rod; nonzero adds bending stiffness (the stiff-string shimmer; a round wire of diameter d in mm uses pi d^4 over 64). For bar and beam, 0 uses the built-in steel-bar default (540 mm^4); set your own for a specific profile (a rectangle of width w and thickness t in mm uses w times t cubed over 12)."
         },
-        range {1.0e-4, 1.0e9}
+        range {0.0, 1.0e9}
     };
 
     // --- membrane / plate grid ---
@@ -380,7 +380,19 @@ public:
         req.youngs = youngs * 1.0e9;
         req.density = density;
         req.area = area * 1.0e-6;
+        // @inertia defaults to 0: the ideal string/rod, matching the
+        // attribute docs' convention. the old default was the BAR's
+        // 540 mm^4, which silently made every string patch that
+        // didn't explicitly zero it a wildly stiff, inharmonic
+        // string (the masspatch wire solved at 520 Hz instead of
+        // 169 -- found from the decompose's own console summary
+        // line, after the user reported a "thud that does not sound
+        // like a string"). a flexural bar with zero inertia is
+        // meaningless, so bar and beam fall back to the built-in
+        // steel-bar default
         req.inertia = inertia * 1.0e-12;
+        if ((req.is_bar || req.is_beam) && req.inertia <= 0.0)
+            req.inertia = 5.4e-10;
         req.nx = nx;
         req.ny = ny;
         req.width = width;
@@ -805,7 +817,7 @@ void mlmat_modal_assist(void* x, void* b, long io, long index, char* s)
         snprintf(s, 64, "messages");
     else {
         switch (index) {
-            case 0: snprintf(s, 64, "(matrix) modal parameters: planes = freq Hz, decay 1/s, modal mass kg"); break;
+            case 0: snprintf(s, 64, "(matrix) params: freq Hz, decay 1/s, modal mass kg"); break;
             case 1: snprintf(s, 64, "(matrix) mode shapes: 1D scan, or a 2D grid (x, y, modes)"); break;
             default: snprintf(s, 64, "dumpout"); break;
         }

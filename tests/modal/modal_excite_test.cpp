@@ -719,8 +719,14 @@ static void test_bow()
         check(vd_min < -p.speed, "bow slip phase: the string flies back past rest");
     }
 
-    // zero bow speed: friction is a pure damper -- the free
-    // oscillation only decays, monotonically
+    // zero bow speed: the bow is LIFTED. a pressed stationary bow is
+    // not silent in this discretization -- the friction's steep zone
+    // near zero slip is a huge conductance damper, and the explicit
+    // coupling with the FOH bank chatters when the system parks in
+    // it (a sample-rate limit cycle rectifying into the modes at
+    // ~10% of the song's level; found simulating modal~'s exact
+    // loop). so speed exactly 0 returns no force, and the free
+    // oscillation is exactly conserved -- like pressure 0
     {
         mode1_t mode;
         mode.init(100.0, 0.0, kT);
@@ -728,22 +734,14 @@ static void test_bow()
         mlmat::modal::excite_params_t p;
         p.type = mlmat::modal::excite_type::bow;
         p.speed = 0.0;
-        p.pressure = 0.05;   // enough friction to kill A0 within the window
+        p.pressure = 0.05;
         mlmat::modal::excite_state_t s;
         const double E0 = mode.energy(M);
-        double elast = E0;
-        bool monotone = true;
         for (long n = 0; n < long(0.2 * kSR); ++n) {
             const double f = mlmat::modal::excite_step(p, s, mode.y1, mode.velocity(), kT);
             mode.step(f / M);
-            if (n % 220 == 0) {
-                const double E = mode.energy(M);
-                monotone = monotone && E <= elast * (1.0 + 1e-9);
-                elast = E;
-            }
         }
-        check(monotone, "stationary bow friction never adds energy");
-        check(elast < 1.0e-3 * E0, "stationary bow friction damps the oscillation");
+        check_close(mode.energy(M), E0, 1e-9, "zero-speed bow is exactly free");
     }
 
     // zero pressure: exactly free
