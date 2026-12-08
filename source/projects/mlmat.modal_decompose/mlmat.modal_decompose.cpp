@@ -73,7 +73,7 @@ class mlmat_modal_decompose : public object<mlmat_modal_decompose>, public matri
     // every field; declared at the top because member function
     // signatures need the types complete)
     struct request_t {
-        bool is_bar, is_beam, is_membrane, is_string, is_rod, is_tube, is_plate;
+        bool is_bar, is_beam, is_membrane, is_string, is_rod, is_tube, is_plate, is_circular;
         double length, youngs, density, area, inertia, width, height,
                tension, damping;
         double dampalpha, dampbeta;
@@ -99,7 +99,7 @@ public:
     MIN_TAGS        { "jitter, mlmat, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal~, mlmat.buffer_stft, jit.matrix" };
-    MIN_DISCUSSION  {"Send bang to solve the current structure's modes and output two matrices from the two matrix outlets. Choose the structure with <at>structure</at>: bar (a free-free flexural beam, marimba-style), beam (a fixed-free cantilever), membrane (a rectangle fixed on all edges), string (a wire under tension, fixed at both ends), rod (longitudinal waves, free-free), tube (an air column, naturally driven by a flow signal; <at>sealed</at> 1 for a stopped pipe) or plate (a simply-supported rectangle, Kirchhoff). A pluck releases a static displacement and a strike injects velocity (a hammer blow); lateral plucks excite flexural bar modes, not a rod's longitudinal ones. For bar and beam the physical parameters are <at>length</at> (m), <at>elements</at>, <at>youngs</at> (GPa), <at>density</at> (kg/m^3), <at>area</at> (m^2) and <at>inertia</at> (m^4). A string is <at>length</at> (m), <at>tension</at> (N), <at>density</at> (kg/m^3) and <at>area</at> (m^2, the wire cross-section: mu = rho A); a rod is the beam's set minus <at>inertia</at>. For membrane they are <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>tension</at> (N/m) and <at>density</at> (kg/m^2, mass per area); <at>nx</at> and <at>ny</at> set both the solve grid and the striking resolution. A tube is <at>length</at> (m), <at>radius</at> (m, end correction) and <at>temperature</at> (degrees Celsius); a plate is <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>thickness</at> (m), <at>youngs</at> (GPa), <at>density</at> (kg/m^3) and <at>poisson</at>. Damping is a constant modal ratio in percent of critical (<at>damping</at> 0.1 is a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head) plus optional Rayleigh terms: <at>dampalpha</at> falls with frequency (boundary and clamp losses) and <at>dampbeta</at> grows with frequency (air and internal losses -- drum heads want 1 to 10); each is the additional damping percent at 1 kHz. Outlet 0 sends the modal parameter matrix (plane 0 = frequency in Hz, plane 1 = decay rate); outlet 1 sends the mode shapes: a 1D position scan for the line structures, or the full 2D node grid for membrane and plate (every mode strikeable anywhere on the surface). mlmat.modal~ expects them as its two matrix inputs. Large meshes take seconds to solve: bang explicitly rather than on attribute changes. A new bang while solving re-solves when the current one finishes -- last-write-wins, so dragged parameters converge on their final value."};
+    MIN_DISCUSSION  {"Send bang to solve the current structure's modes and output two matrices from the two matrix outlets. Choose the structure with <at>structure</at>: bar (a free-free flexural beam, marimba-style), beam (a fixed-free cantilever), membrane (a rectangle fixed on all edges), string (a wire under tension, fixed at both ends), rod (longitudinal waves, free-free), tube (an air column, naturally driven by a flow signal; <at>sealed</at> 1 for a stopped pipe), plate (a simply-supported rectangle, Kirchhoff) or circular (a round drum head, fixed rim; <at>nx</at> radial rings, <at>ny</at> angular sectors, <at>radius</at> the head radius). A pluck releases a static displacement and a strike injects velocity (a hammer blow); lateral plucks excite flexural bar modes, not a rod's longitudinal ones. For bar and beam the physical parameters are <at>length</at> (m), <at>elements</at>, <at>youngs</at> (GPa), <at>density</at> (kg/m^3), <at>area</at> (m^2) and <at>inertia</at> (m^4). A string is <at>length</at> (m), <at>tension</at> (N), <at>density</at> (kg/m^3) and <at>area</at> (m^2, the wire cross-section: mu = rho A); a nonzero <at>inertia</at> adds bending stiffness, the stiff-string shimmer (a round wire uses pi d^4 over 64 for inertia); a rod is the beam's set minus <at>inertia</at>. For membrane they are <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>tension</at> (N/m) and <at>density</at> (kg/m^2, mass per area); <at>nx</at> and <at>ny</at> set both the solve grid and the striking resolution. A tube is <at>length</at> (m), <at>radius</at> (m, end correction) and <at>temperature</at> (degrees Celsius); a plate is <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>thickness</at> (m), <at>youngs</at> (GPa), <at>density</at> (kg/m^3) and <at>poisson</at>. Damping is a constant modal ratio in percent of critical (<at>damping</at> 0.1 is a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head) plus optional Rayleigh terms: <at>dampalpha</at> falls with frequency (boundary and clamp losses) and <at>dampbeta</at> grows with frequency (air and internal losses -- drum heads want 1 to 10); each is the additional damping percent at 1 kHz. Outlet 0 sends the modal parameter matrix (plane 0 = frequency in Hz, plane 1 = decay rate); outlet 1 sends the mode shapes: a 1D position scan for the line structures, or the full 2D node grid for membrane and plate (every mode strikeable anywhere on the surface). mlmat.modal~ expects them as its two matrix inputs. Large meshes take seconds to solve: bang explicitly rather than on attribute changes. A new bang while solving re-solves when the current one finishes -- last-write-wins, so dragged parameters converge on their final value."};
 
     // --- structure ---
     // (the attribute is named "structure", not "type": the mop wrap
@@ -107,9 +107,9 @@ public:
     // wrapper, and a same-named attribute would be swallowed by it)
     attribute<min::symbol> type { this, "structure", "bar",
         description {
-            "Structure to solve: bar, beam, membrane, string, rod, tube or plate. Bar is a free-free flexural beam (marimba-style), beam a fixed-free cantilever, membrane a rectangle fixed on all edges, string a wire under tension fixed at both ends, rod a free-free longitudinal wave guide excited by axial strikes, tube an air column (stopped with @sealed), plate a simply-supported rectangle."
+            "Structure to solve: bar, beam, membrane, string, rod, tube, plate or circular. Bar is a free-free flexural beam (marimba-style), beam a fixed-free cantilever, membrane a rectangle fixed on all edges, string a wire under tension fixed at both ends, rod a free-free longitudinal wave guide excited by axial strikes, tube an air column (stopped with @sealed), plate a simply-supported rectangle, circular a round drum head."
         },
-        range {"bar", "beam", "membrane", "string", "rod", "tube", "plate"}
+        range {"bar", "beam", "membrane", "string", "rod", "tube", "plate", "circular"}
     };
 
     // --- beam / bar parameters ---
@@ -136,7 +136,7 @@ public:
 
     attribute<double> density { this, "density", 7850.0,
         description {
-            "Density in kg per cubic meter (bar, beam, rod, string wire and plate) or kg per square meter (membrane)."
+            "Density in kg per cubic meter (bar, beam, rod, string wire and plate) or kg per square meter (membrane and circular membrane)."
         },
         range {1.0, 20000.0}
     };
@@ -150,7 +150,7 @@ public:
 
     attribute<double> inertia { this, "inertia", 5.4e-10,
         description {
-            "Second moment of area in meters to the fourth (bar and beam). For a rectangle of width w and thickness t use w times t cubed over 12."
+            "Second moment of area in meters to the fourth (bar and beam). For a string, nonzero adds bending stiffness (the stiff-string shimmer; a round wire uses pi d^4 over 64). For a rectangle of width w and thickness t use w times t cubed over 12."
         },
         range {1.0e-12, 1.0}
     };
@@ -158,14 +158,14 @@ public:
     // --- membrane / plate grid ---
     attribute<int, threadsafe::no, limit::clamp> nx { this, "nx", 12,
         description {
-            "Membrane or plate interior nodes along x (grid resolution; more is more accurate and slower)."
+            "Membrane or plate interior nodes along x, or circular-membrane radial rings (grid resolution; more is more accurate and slower)."
         },
         range {2, 40}
     };
 
     attribute<int, threadsafe::no, limit::clamp> ny { this, "ny", 8,
         description {
-            "Membrane or plate interior nodes along y (grid resolution; more is more accurate and slower)."
+            "Membrane or plate interior nodes along y, or circular-membrane angular sectors (grid resolution; more is more accurate and slower)."
         },
         range {2, 40}
     };
@@ -186,7 +186,7 @@ public:
 
     attribute<double> tension { this, "tension", 500.0,
         description {
-            "Membrane tension in N per meter; string tension in N."
+            "Membrane and circular-membrane tension in N per meter; string tension in N."
         },
         range {0.1, 1.0e6}
     };
@@ -216,7 +216,7 @@ public:
     // --- tube parameters ---
     attribute<double> radius { this, "radius", 0.01,
         description {
-            "Tube inner radius in meters, for the open-end correction (+0.6 r per open end)."
+            "Tube inner radius (for the end correction) or circular membrane radius, in meters."
         },
         range {0.0001, 1.0}
     };
@@ -258,7 +258,7 @@ public:
 
     attribute<int, threadsafe::no, limit::clamp> shapepositions { this, "shapepositions", 128,
         description {
-            "Number of position samples in the mode-shape matrix."
+            "Number of position samples for the line structures, or the rectangular grid resolution of the circular membrane's output (one side of the bounding square). Ignored by membrane and plate, whose grids are @nx by @ny."
         },
         range {2, 1024}
     };
@@ -363,8 +363,9 @@ public:
         req.is_rod = (type == min::symbol("rod"));
         req.is_tube = (type == min::symbol("tube"));
         req.is_plate = (type == min::symbol("plate"));
+        req.is_circular = (type == min::symbol("circular"));
         if (!req.is_bar && !req.is_beam && !req.is_membrane && !req.is_string
-            && !req.is_rod && !req.is_tube && !req.is_plate)
+            && !req.is_rod && !req.is_tube && !req.is_plate && !req.is_circular)
             return false;
 
         req.length = length;
@@ -462,6 +463,10 @@ private:
             p.tension = req.tension;
             p.density = req.density;
             p.area = req.area;
+            // bending stiffness (the stiff-string / cable model) when
+            // @inertia is nonzero; 0 keeps the ideal string
+            p.youngs = req.youngs;
+            p.inertia = req.inertia;
             mlmat::modal::build_string(p, K, M);
             res.error = mlmat::modal::solve_modal(K, M, static_cast<size_t>(req.count),
                                                   req.damping, req.dampalpha, req.dampbeta,
@@ -525,6 +530,28 @@ private:
             res.shapes = std::move(solution.shapes);
             res.grid_x = p.nx;
             res.grid_y = p.ny;
+        } else if (req.is_circular) {
+            mlmat::modal::circular_params_t p;
+            p.rings = static_cast<size_t>(req.nx);
+            p.sectors = static_cast<size_t>(req.ny);
+            p.radius = req.radius;
+            p.tension = req.tension;
+            p.density = req.density;
+            mlmat::modal::build_circular(p, K, M);
+            res.error = mlmat::modal::solve_modal(K, M, static_cast<size_t>(req.count),
+                                                  req.damping, req.dampalpha, req.dampbeta,
+                                                  solution);
+            if (!res.error.empty())
+                return;
+            res.type_name = "circular";
+            // the output is the rectangular resample over the bounding
+            // square, so the publish path is the same as membrane/plate
+            const size_t grid = std::min<size_t>(256,
+                std::max<size_t>(16, static_cast<size_t>(req.shapepositions)));
+            res.shapes = mlmat::modal::resample_circular_shapes(
+                solution.shapes, p.rings, p.sectors, grid, grid);
+            res.grid_x = grid;
+            res.grid_y = grid;
         } else {
             mlmat::modal::membrane_params_t p;
             p.nx = static_cast<size_t>(req.nx);

@@ -9,7 +9,7 @@
             "modernui": 1
         },
         "classnamespace": "box",
-        "rect": [ 100.0, 100.0, 1000.0, 900.0 ],
+        "rect": [ 276.0, 395.0, 1000.0, 900.0 ],
         "bottomtoolbarpinned": 1,
         "description": "mlmat.modal plate test",
         "digest": "Strike a steel plate: dense inharmonic partials, plate-reverb ring.",

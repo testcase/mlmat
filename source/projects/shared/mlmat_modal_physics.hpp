@@ -173,13 +173,17 @@ inline void build_membrane(const membrane_params_t& p, arma::mat& K, arma::mat& 
     }
 }
 
-/// parameters of a 1D string under tension (fixed at both ends)
+/// parameters of a 1D string under tension (fixed at both ends);
+/// nonzero youngs*inertia adds bending stiffness (the stiff-string /
+/// cable model, simply-supported ends)
 struct string_params_t {
     size_t nodes = 32;       ///< interior FD nodes
     double length = 0.65;    ///< m
     double tension = 80.0;   ///< N
     double density = 7850.;  ///< wire material, kg / m^3
     double area = 5.0e-8;    ///< wire cross-section, m^2 (mu = rho * A)
+    double youngs = 0.0;     ///< Pa (bending stiffness; 0 = ideal)
+    double inertia = 0.0;   ///< m^4 (bending stiffness; 0 = ideal)
 };
 
 /// parameters of a free-free rod (1D longitudinal waves)
@@ -191,27 +195,38 @@ struct rod_params_t {
     double area = 1.8e-4;    ///< cross-section, m^2
 };
 
-/// assemble the fixed-end string (1D wave equation): tridiagonal
-/// stiffness T/dx, diagonal mass mu*dx. the discrete spectrum has
-/// the exact closed form omega_n^2 = (T/mu) 4 sin^2(n pi/(2(N+1)))
-/// / dx^2, converging to the continuum omega_n = n pi/L sqrt(T/mu).
+/// assemble the fixed-end string (1D wave equation), optionally
+/// with bending stiffness (the stiff-string / cable model). the
+/// tension term is the tridiagonal second difference; for fixed
+/// ends the discrete biharmonic is exactly its square, so the
+/// stiffness term is EI/dx^3 * A^2 (simply-supported ends: w = 0
+/// and w'' = 0). the pure-tension spectrum has the exact closed
+/// form omega_n^2 = (T/mu) 4 sin^2(n pi/(2(N+1))) / dx^2; with
+/// stiffness, omega_n^2 = T a_n/(mu dx^2) + EI a_n^2/(mu dx^4)
+/// with a_n the same 4 sin^2 -- converging to the stiff-string
+/// continuum omega_n^2 = (T/mu)(n pi/L)^2 + (EI/mu)(n pi/L)^4.
 inline void build_string(const string_params_t& p, arma::mat& K, arma::mat& M)
 {
     const size_t n = p.nodes;
     const double dx = p.length / double(n + 1);
     const double mu = p.density * p.area;   // kg / m
-    const double k = p.tension / dx;
+    const double EI = p.youngs * p.inertia; // 0 = the ideal string
     const double m = mu * dx;
 
-    K = arma::zeros<arma::mat>(n, n);
-    M = m * arma::eye<arma::mat>(n, n);
+    // dimensionless second difference A with exact eigenvalues
+    // a_n = 4 sin^2(n pi/(2(N+1)))
+    arma::mat A = arma::zeros<arma::mat>(n, n);
     for (size_t i = 0; i < n; ++i) {
-        K(i, i) = 2.0 * k;
+        A(i, i) = 2.0;
         if (i > 0) {
-            K(i, i - 1) -= k;
-            K(i - 1, i) -= k;
+            A(i, i - 1) = -1.0;
+            A(i - 1, i) = -1.0;
         }
     }
+    K = (p.tension / dx) * A;
+    if (EI > 0.0)
+        K += (EI / (dx * dx * dx)) * (A * A);
+    M = m * arma::eye<arma::mat>(n, n);
 }
 
 /// assemble the free-free rod (1D longitudinal waves) as an exact
@@ -321,6 +336,85 @@ inline void build_plate(const plate_params_t& p, arma::mat& K, arma::mat& M)
     }
     K = D * L * L;
     M = (p.density * p.thickness) * arma::eye<arma::mat>(n, n);
+}
+
+/// parameters of a circular membrane (a drum head), fixed at the rim
+struct circular_params_t {
+    size_t rings = 24;        ///< interior radial rings
+    size_t sectors = 32;     ///< angular sectors
+    double radius = 0.2;      ///< m
+    double tension = 2000.;  ///< N / m
+    double density = 0.25;    ///< kg / m^2 (mass per area)
+};
+
+/// assemble the circular membrane on a polar grid: rings x sectors
+/// plus the center node, fixed rim (Dirichlet at r = R). assembled
+/// as the symmetric finite-volume Laplacian -- the face fluxes
+/// between cells (the naive node stencil is NOT symmetric at the
+/// origin, and the eigensolve requires symmetric K). the discrete
+/// spectrum has no closed form; it converges to the Bessel
+/// continuum f_mn = beta_mn sqrt(T/mu) / (2 pi R), with the +/-m
+/// angular modes forming exactly degenerate pairs in the discrete
+/// problem (the theta direction is uniform).
+inline void build_circular(const circular_params_t& p, arma::mat& K, arma::mat& M)
+{
+    const size_t nr = p.rings, ns = p.sectors;
+    const size_t n = 1 + nr * ns;    // center + ring nodes
+    const double dr = p.radius / double(nr + 1);
+    const double dth = 2.0 * M_PI / double(ns);
+
+    K = arma::zeros<arma::mat>(n, n);
+    M = arma::zeros<arma::mat>(n, n);
+
+    auto idx = [&](size_t ring, size_t j) { return 1 + (ring - 1) * ns + j; };
+
+    // lumped cell masses: the center cell is a disk of radius dr/2;
+    // each ring cell is its annulus sector (mu times area)
+    M(0, 0) = p.density * M_PI * (dr / 2.0) * (dr / 2.0);
+
+    // symmetric finite-volume couplings (per cell face): radial
+    // faces carry T * r_half * dtheta / dr, angular faces
+    // T * dr / (r * dtheta). the center couples to every ring-1
+    // sector with T * (dr/2) * dtheta / dr. NOTE the positive
+    // sign convention: diagonal += face sums, off-diagonal -=
+    // couplings (the first assembly used the Laplacian convention
+    // and came out negative-definite -- every mode fell to the
+    // rigid filter)
+    const double c_center = p.tension * dth / 2.0;
+
+    for (size_t i = 1; i <= nr; ++i) {
+        const double r = double(i) * dr;
+        const double c_out = p.tension * (r + dr / 2.0) * dth / dr;
+        const double c_in = (i == 1) ? c_center : p.tension * (r - dr / 2.0) * dth / dr;
+        const double c_ang = p.tension * dr / (r * dth);
+        for (size_t j = 0; j < ns; ++j) {
+            const size_t c = idx(i, j);
+            M(c, c) = p.density * r * dr * dth;
+
+            // the diagonal carries the full face sum: for the outer
+            // ring that includes the flux to the FIXED rim (whose
+            // displacement is zero, so it appears on the diagonal
+            // only -- this is what makes the pencil positive
+            // definite)
+            K(c, c) += (c_out + c_in + 2.0 * c_ang);
+            if (i == 1) {
+                K(c, 0) -= c_center;
+                K(0, c) -= c_center;
+            }
+            if (i < nr) {
+                K(c, idx(i + 1, j)) -= c_out;
+                K(idx(i + 1, j), c) -= c_out;
+            }
+            // one angular direction per pass: the neighbor's pass
+            // adds the mirrored entry (with wraparound), so each
+            // pair is added exactly once
+            const size_t jn = (j == ns - 1 ? 0 : j + 1);
+            K(c, idx(i, jn)) -= c_ang;
+            K(idx(i, jn), c) -= c_ang;
+        }
+    }
+    // the center's diagonal: the sum of its couplings (= T * pi)
+    K(0, 0) = c_center * double(ns);
 }
 
 /// solve the generalized symmetric eigenproblem K phi = omega^2 M phi,
@@ -459,6 +553,79 @@ inline arma::mat resample_node_shapes(const arma::mat& node_shapes, size_t n_pos
                    + m1 * (f3 - f2);
     }
 
+    normalize_shape_columns(out);
+    return out;
+}
+
+/// resample a circular membrane's polar shapes (the build_circular
+/// dof order: center + rings x sectors) onto a rectangular grid
+/// covering the bounding square, matching the (x, y) output contract
+/// of the rectangular 2D structures. points outside the rim are 0
+/// (off the drumhead); the values fade linearly to 0 at the rim.
+/// output: (n_x * n_y x modes), row-major x-major cells.
+inline arma::mat resample_circular_shapes(const arma::mat& polar_shapes,
+                                         size_t rings, size_t sectors,
+                                         size_t n_x, size_t n_y)
+{
+    const size_t modes = polar_shapes.n_cols;
+    arma::mat out(n_x * n_y, modes, arma::fill::zeros);
+    if (rings < 2 || sectors < 4 || n_x < 2 || n_y < 2)
+        return out;
+
+    const double dth = 2.0 * M_PI / double(sectors);
+    const double rim = double(rings) / double(rings + 1);   // the last ring, rim-normalized
+    auto center_row = [&polar_shapes]() { return polar_shapes.row(0); };
+    auto ring_row = [&polar_shapes, sectors](size_t ring1, size_t j) {
+        return polar_shapes.row(1 + (ring1 - 1) * sectors + j);
+    };
+
+    for (size_t iy = 0; iy < n_y; ++iy) {
+        for (size_t ix = 0; ix < n_x; ++ix) {
+            // normalized [0,1] square -> physical [-1,1]; r is in
+            // rim units (the rim sits at r = 1)
+            const double u = (double(ix) / double(n_x - 1)) * 2.0 - 1.0;
+            const double v = (double(iy) / double(n_y - 1)) * 2.0 - 1.0;
+            const double r = std::sqrt(u * u + v * v);
+            if (r > 1.0)
+                continue;   // outside the drumhead
+
+            const double theta = std::atan2(v, u);
+            double jf = (theta < 0.0 ? theta + 2.0 * M_PI : theta) / dth;
+            size_t j0 = static_cast<size_t>(jf) % sectors;
+            size_t j1 = (j0 + 1) % sectors;
+            const double fth = jf - std::floor(jf);
+
+            arma::rowvec inner = arma::zeros<arma::rowvec>(modes);
+            arma::rowvec outer = arma::zeros<arma::rowvec>(modes);
+            double fw = 0.0;
+
+            if (r >= rim) {
+                // fade linearly from the last ring to the fixed rim
+                inner = ring_row(rings, j0) * (1.0 - fth) + ring_row(rings, j1) * fth;
+                fw = (r - rim) / (1.0 - rim);
+            } else if (r <= 0.0) {
+                inner = center_row();
+                fw = 0.0;
+            } else {
+                // radial position in ring units: rings at 1, 2, ...
+                // with the center at 0
+                const double rf = r * double(rings + 1);
+                const size_t i0 = static_cast<size_t>(rf);
+                const double fr = rf - double(i0);
+                const size_t ia = (i0 == 0) ? 0 : i0;        // 0 = the center
+                const size_t ib = (ia == 0) ? 1 : ia + 1;
+                auto row_at = [&](size_t ring0) -> arma::rowvec {
+                    if (ring0 == 0)
+                        return center_row();
+                    return ring_row(ring0, j0) * (1.0 - fth) + ring_row(ring0, j1) * fth;
+                };
+                inner = row_at(ia);
+                outer = row_at(ib);
+                fw = fr;
+            }
+            out.row(iy * n_x + ix) = inner * (1.0 - fw) + outer * fw;
+        }
+    }
     normalize_shape_columns(out);
     return out;
 }

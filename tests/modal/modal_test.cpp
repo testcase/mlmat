@@ -21,6 +21,10 @@
 //     harmonic; stopped odd-harmonic) with the end correction
 //   - plate: the exact discrete biharmonic spectrum D lambda^2/(rho h),
 //     lambda the exact Dirichlet 5-point Laplacian eigenvalues
+//   - stiff string: tension + bending stiffness (the cable model),
+//     exact discrete closed form omega_n^2 = T a/(mu dx^2) + EI a^2/(mu dx^4)
+//   - circular membrane: converges to the Bessel spectrum
+//     f_mn = beta_mn sqrt(T/mu) / (2 pi R), with exact +/-m pairs
 //   - shape resampling: deflection scans are max-abs normalized per
 //     mode; node samples land on the resampled grid proportionally
 
@@ -278,8 +282,9 @@ static void test_string_and_rod()
     arma::mat rs = mlmat::modal::resample_node_shapes(sol.shapes, 129);
     check(rs.n_rows == 129 && rs.n_cols == sol.shapes.n_cols, "string resample dimensions");
     check_close(arma::abs(rs.col(0)).max(), 1.0, 1e-12, "string resample max-abs normalization");
-    // mode 1 is a half sine: symmetric, antinode at the center
-    check_close(rs(64, 0), 1.0, 1e-3, "string mode 1 antinode at the center");
+    // mode 1 is a half sine: symmetric, antinode at the center (the
+    // eigenvector sign is arbitrary, so compare magnitudes)
+    check_close(std::abs(rs(64, 0)), 1.0, 1e-3, "string mode 1 antinode at the center");
     check_close(rs(0, 0), rs(128, 0), 1e-9, "string mode 1 symmetric ends");
 
     // rod: the exact discrete spectrum of the free-free chain
@@ -308,6 +313,104 @@ static void test_string_and_rod()
     // continuum sanity: the fundamental approaches (1/2L) sqrt(E/rho)
     check_close(sol.freqs[0], std::sqrt(rp.youngs / rp.density) / (2.0 * rp.length), 0.05,
                 "rod fundamental near continuum");
+
+    // stiff string: tension + bending stiffness (the cable model).
+    // the discrete spectrum has the exact closed form
+    // omega^2 = T a/(mu dx^2) + EI a^2/(mu dx^4), a = 4 sin^2(...)
+    mlmat::modal::string_params_t ss;
+    ss.nodes = 24;
+    ss.length = 0.65;
+    ss.tension = 300.0;
+    ss.density = 7850.0;
+    ss.area = 7.85e-7;      // a 1 mm steel wire
+    ss.youngs = 2.0e11;
+    ss.inertia = 4.9e-14;   // pi d^4 / 64 for a round wire
+    mlmat::modal::build_string(ss, K, M);
+    check(mlmat::modal::solve_modal(K, M, 8, 0.05, 0.0, 0.0, sol).empty(),
+          "stiff string solve succeeds");
+    check(sol.freqs.size() == 8, "stiff string returns the requested mode count");
+    const double dxss = ss.length / double(ss.nodes + 1);
+    const double muss = ss.density * ss.area;
+    const double EI = ss.youngs * ss.inertia;
+    for (size_t i = 0; i < sol.freqs.size(); ++i) {
+        const double a = 4.0 * std::pow(std::sin(double(i + 1) * M_PI
+                                    / (2.0 * double(ss.nodes + 1))), 2.0);
+        const double f_exact = std::sqrt(ss.tension * a / (muss * dxss * dxss)
+                                         + EI * a * a / (muss * std::pow(dxss, 4)))
+                             / (2.0 * M_PI);
+        char what[128];
+        std::snprintf(what, sizeof(what), "stiff string mode %zu vs discrete analytic", i);
+        check_close(sol.freqs[i], f_exact, 1e-9, what);
+    }
+    // inharmonicity: the stiff partials stretch RELATIVE TO THE IDEAL
+    // STRING'S OWN discrete ratio -- the pure-string discrete spectrum
+    // is slightly flat (sin dispersion), so comparing f2 to 2*f1
+    // directly fails even though stiffness raises the ratio
+    mlmat::modal::string_params_t si = ss;
+    si.youngs = 0.0;
+    si.inertia = 0.0;
+    mlmat::modal::modal_solution_t isol;
+    mlmat::modal::build_string(si, K, M);
+    check(mlmat::modal::solve_modal(K, M, 8, 0.05, 0.0, 0.0, isol).empty(),
+          "ideal string solve succeeds");
+    const double ratio_stiff = sol.freqs[1] / sol.freqs[0];
+    const double ratio_ideal = isol.freqs[1] / isol.freqs[0];
+    check(ratio_stiff > ratio_ideal, "stiff string partials stretch relative to ideal");
+}
+
+static void test_circular()
+{
+    mlmat::modal::circular_params_t cp;
+    cp.rings = 24;
+    cp.sectors = 32;
+    cp.radius = 0.2;
+    cp.tension = 2000.0;
+    cp.density = 0.25;
+
+    arma::mat K, M;
+    mlmat::modal::build_circular(cp, K, M);
+
+    mlmat::modal::modal_solution_t sol;
+    check(mlmat::modal::solve_modal(K, M, 10, 2.0, 0.0, 0.0, sol).empty(),
+          "circular solve succeeds");
+    if (sol.freqs.size() < 10) {
+        check(false, "circular returned the requested mode count");
+        return;
+    }
+
+    // the continuum Bessel spectrum f_mn = beta_mn sqrt(T/mu)/(2 pi R):
+    // (0,1) then the exactly degenerate +/-m pairs
+    const double cscale = std::sqrt(cp.tension / cp.density) / (2.0 * M_PI * cp.radius);
+    static const double bessel[] = { 2.404825558, 3.831705970, 3.831705970,
+                                     5.135622302, 5.135622302, 5.520078110,
+                                     6.380162155, 6.380162155, 7.015586670,
+                                     7.015586670 };
+    for (size_t i = 0; i < 10 && i < sol.freqs.size(); ++i) {
+        char what[128];
+        std::snprintf(what, sizeof(what), "circular mode %zu vs Bessel continuum", i);
+        check_close(sol.freqs[i], cscale * bessel[i], 0.03, what);
+    }
+    // the +/-m degeneracy is exact in the discrete problem (the
+    // theta direction is uniform)
+    check_close(sol.freqs[1], sol.freqs[2], 1e-9, "circular degenerate pair");
+    check_close(sol.freqs[6], sol.freqs[7], 1e-9, "circular degenerate pair (m=3)");
+
+    // the rectangular resample: the axisymmetric (0,1) mode depends
+    // only on the radius, the corners (outside the rim) are 0, and
+    // the grid is normalized
+    arma::mat rs = mlmat::modal::resample_circular_shapes(sol.shapes, cp.rings,
+                                                          cp.sectors, 33, 33);
+    check(rs.n_rows == 33 * 33 && rs.n_cols == sol.shapes.n_cols,
+          "circular resample dimensions");
+    const size_t mid = 33 / 2;
+    check_close(arma::abs(rs.col(0)).max(), 1.0, 1e-12,
+                "circular resample max-abs normalization");
+    check(std::abs(rs(0, 0)) < 1e-12 && std::abs(rs(32 * 33, 0)) < 1e-12
+              && std::abs(rs(32 * 33 + 32, 0)) < 1e-12,
+          "circular corners vanish (off the drumhead)");
+    // equal radii, different angles: equal values (mode 0 is axisymmetric)
+    check_close(rs(mid * 33 + mid + 8, 0), rs((mid + 8) * 33 + mid, 0), 1e-9,
+                "circular axisymmetric mode is angle-independent");
 }
 
 static void test_tube()
@@ -343,12 +446,15 @@ static void test_tube()
     check_close(sol.freqs[0], c / (2.0 * leff), 0.05, "tube fundamental near continuum");
     check_close(sol.freqs[1], 2.0 * sol.freqs[0], 0.05, "tube harmonic spacing");
 
-    // stopped pipe: odd harmonics only
+    // stopped pipe: odd harmonics only. the sealed tube's effective
+    // length carries ONE open-end correction (the mouth), unlike the
+    // open tube's two
     tp.sealed = true;
+    const double leff_s = tp.length + 0.6 * tp.radius;
     mlmat::modal::build_tube(tp, K, M);
     check(mlmat::modal::solve_modal(K, M, 6, 0.002, 0.0, 0.0, sol).empty(),
           "stopped tube solve succeeds");
-    const double dxs = leff / double(tp.nodes + 0.5);
+    const double dxs = leff_s / double(tp.nodes + 0.5);
     for (size_t i = 0; i < sol.freqs.size(); ++i) {
         const double f_exact = c
             * 2.0 * std::sin(double(2 * i + 1) * M_PI / (2.0 * double(2 * tp.nodes + 1))) / dxs
@@ -358,7 +464,7 @@ static void test_tube()
         check_close(sol.freqs[i], f_exact, 1e-9, what);
     }
     // continuum: quarter-wave odd harmonics, f_n near (2n-1) c / (4 leff)
-    check_close(sol.freqs[0], c / (4.0 * leff), 0.05, "stopped tube fundamental near continuum");
+    check_close(sol.freqs[0], c / (4.0 * leff_s), 0.05, "stopped tube fundamental near continuum");
     check_close(sol.freqs[1], 3.0 * sol.freqs[0], 0.05, "stopped tube odd-harmonic spacing");
 }
 
@@ -423,6 +529,7 @@ int main()
     test_string_and_rod();
     test_tube();
     test_plate();
+    test_circular();
 
     std::printf("modal parity: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
