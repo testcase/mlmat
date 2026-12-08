@@ -9,7 +9,10 @@
 /// bang arrives as the "outputmatrix" method, usurped to start the
 /// solve):
 ///   outlet 0 (matrix) -- modal parameters: jit dim (modes, 1),
-///     plane 0 = frequency (Hz), plane 1 = decay rate (1/s)
+///     plane 0 = frequency (Hz), plane 1 = decay rate (1/s),
+///     plane 2 = modal mass (kg, in the published max-abs-normalized
+///     shape convention -- the physical anchor mlmat.modal~'s contact
+///     objects use to drive the bank with real forces)
 ///   outlet 1 (matrix) -- mode shapes: a 1D position scan for the
 ///     line structures (jit dim (modes, positions), max-abs
 ///     normalized), or the raw 2D node grid for membrane and plate
@@ -88,6 +91,7 @@ class mlmat_modal_decompose : public object<mlmat_modal_decompose>, public matri
         std::string error;
         std::vector<double> freqs;
         std::vector<double> sigmas;
+        std::vector<double> masses;  ///< modal mass per mode, kg (published-shape convention)
         arma::mat shapes;      // 1D: (shapepositions x modes), resampled;
                                // 2D (grid_x/grid_y set): the raw node grid
         size_t grid_x = 0;     // 0 for 1D scans; the x node count for 2D grids
@@ -99,7 +103,7 @@ public:
     MIN_TAGS        { "jitter, mlmat, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal~, mlmat.buffer_stft, jit.matrix" };
-    MIN_DISCUSSION  {"Send bang to solve the current structure's modes and output two matrices from the two matrix outlets. Choose the structure with <at>structure</at>: bar (a free-free flexural beam, marimba-style), beam (a fixed-free cantilever), membrane (a rectangle fixed on all edges), string (a wire under tension, fixed at both ends), rod (longitudinal waves, free-free), tube (an air column, naturally driven by a flow signal; <at>sealed</at> 1 for a stopped pipe), plate (a simply-supported rectangle, Kirchhoff) or circular (a round drum head, fixed rim; <at>nx</at> radial rings, <at>ny</at> angular sectors, <at>radius</at> the head radius). A pluck releases a static displacement and a strike injects velocity (a hammer blow); lateral plucks excite flexural bar modes, not a rod's longitudinal ones. For bar and beam the physical parameters are <at>length</at> (m), <at>elements</at>, <at>youngs</at> (GPa), <at>density</at> (kg/m^3), <at>area</at> (m^2) and <at>inertia</at> (m^4). A string is <at>length</at> (m), <at>tension</at> (N), <at>density</at> (kg/m^3) and <at>area</at> (m^2, the wire cross-section: mu = rho A); a nonzero <at>inertia</at> adds bending stiffness, the stiff-string shimmer (a round wire uses pi d^4 over 64 for inertia); a rod is the beam's set minus <at>inertia</at>. For membrane they are <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>tension</at> (N/m) and <at>density</at> (kg/m^2, mass per area); <at>nx</at> and <at>ny</at> set both the solve grid and the striking resolution. A tube is <at>length</at> (m), <at>radius</at> (m, end correction) and <at>temperature</at> (degrees Celsius); a plate is <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>thickness</at> (m), <at>youngs</at> (GPa), <at>density</at> (kg/m^3) and <at>poisson</at>. Damping is a constant modal ratio in percent of critical (<at>damping</at> 0.1 is a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head) plus optional Rayleigh terms: <at>dampalpha</at> falls with frequency (boundary and clamp losses) and <at>dampbeta</at> grows with frequency (air and internal losses -- drum heads want 1 to 10); each is the additional damping percent at 1 kHz. Outlet 0 sends the modal parameter matrix (plane 0 = frequency in Hz, plane 1 = decay rate); outlet 1 sends the mode shapes: a 1D position scan for the line structures, or the full 2D node grid for membrane and plate (every mode strikeable anywhere on the surface). mlmat.modal~ expects them as its two matrix inputs. Large meshes take seconds to solve: bang explicitly rather than on attribute changes. A new bang while solving re-solves when the current one finishes -- last-write-wins, so dragged parameters converge on their final value."};
+    MIN_DISCUSSION  {"Send bang to solve the current structure's modes and output two matrices from the two matrix outlets. Choose the structure with <at>structure</at>: bar (a free-free flexural beam, marimba-style), beam (a fixed-free cantilever), membrane (a rectangle fixed on all edges), string (a wire under tension, fixed at both ends), rod (longitudinal waves, free-free), tube (an air column, naturally driven by a flow signal; <at>sealed</at> 1 for a stopped pipe), plate (a simply-supported rectangle, Kirchhoff) or circular (a round drum head, fixed rim; <at>nx</at> radial rings, <at>ny</at> angular sectors, <at>radius</at> the head radius). A pluck releases a static displacement and a strike injects velocity (a hammer blow); lateral plucks excite flexural bar modes, not a rod's longitudinal ones. For bar and beam the physical parameters are <at>length</at> (m), <at>elements</at>, <at>youngs</at> (GPa), <at>density</at> (kg/m^3), <at>area</at> (mm^2) and <at>inertia</at> (mm^4). A string is <at>length</at> (m), <at>tension</at> (N), <at>density</at> (kg/m^3) and <at>area</at> (mm^2, the wire cross-section: mu = rho A); a nonzero <at>inertia</at> adds bending stiffness, the stiff-string shimmer (a round wire of diameter d in mm uses pi d^4 over 64); a rod is the beam's set minus <at>inertia</at>. For membrane they are <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>tension</at> (N/m) and <at>density</at> (kg/m^2, mass per area); <at>nx</at> and <at>ny</at> set both the solve grid and the striking resolution. A tube is <at>length</at> (m), <at>radius</at> (m, end correction) and <at>temperature</at> (degrees Celsius); a plate is <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>thickness</at> (m), <at>youngs</at> (GPa), <at>density</at> (kg/m^3) and <at>poisson</at>. Damping is a constant modal ratio in percent of critical (<at>damping</at> 0.1 is a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head) plus optional Rayleigh terms: <at>dampalpha</at> falls with frequency (boundary and clamp losses) and <at>dampbeta</at> grows with frequency (air and internal losses -- drum heads want 1 to 10); each is the additional damping percent at 1 kHz. Outlet 0 sends the modal parameter matrix (plane 0 = frequency in Hz, plane 1 = decay rate); outlet 1 sends the mode shapes: a 1D position scan for the line structures, or the full 2D node grid for membrane and plate (every mode strikeable anywhere on the surface). mlmat.modal~ expects them as its two matrix inputs. Large meshes take seconds to solve: bang explicitly rather than on attribute changes. A new bang while solving re-solves when the current one finishes -- last-write-wins, so dragged parameters converge on their final value."};
 
     // --- structure ---
     // (the attribute is named "structure", not "type": the mop wrap
@@ -141,18 +145,18 @@ public:
         range {1.0, 20000.0}
     };
 
-    attribute<double> area { this, "area", 1.8e-4,
+    attribute<double> area { this, "area", 180.0,
         description {
-            "Cross-section area in square meters (bar, beam and rod; for a string the wire cross-section, e.g. 5e-8 for a 0.010 inch steel wire)."
+            "Cross-section area in square millimeters (bar, beam and rod; for a string the wire cross-section, e.g. 0.008 for a 0.010 inch steel wire)."
         },
-        range {1.0e-6, 1.0}
+        range {0.001, 1.0e6}
     };
 
-    attribute<double> inertia { this, "inertia", 5.4e-10,
+    attribute<double> inertia { this, "inertia", 540.0,
         description {
-            "Second moment of area in meters to the fourth (bar and beam). For a string, nonzero adds bending stiffness (the stiff-string shimmer; a round wire uses pi d^4 over 64). For a rectangle of width w and thickness t use w times t cubed over 12."
+            "Second moment of area in mm to the fourth (bar and beam). For a string, nonzero adds bending stiffness (the stiff-string shimmer; a round wire of diameter d in mm uses pi d^4 over 64). For a rectangle of width w and thickness t in mm use w times t cubed over 12."
         },
-        range {1.0e-12, 1.0}
+        range {1.0e-4, 1.0e9}
     };
 
     // --- membrane / plate grid ---
@@ -370,11 +374,13 @@ public:
 
         req.length = length;
         req.elements = elements;
-        // the attribute reads in GPa; the physics stays in Pa
+        // the attribute reads in human units; the physics stays SI --
+        // the same boundary convention as @youngs GPa: area in mm^2,
+        // inertia in mm^4
         req.youngs = youngs * 1.0e9;
         req.density = density;
-        req.area = area;
-        req.inertia = inertia;
+        req.area = area * 1.0e-6;
+        req.inertia = inertia * 1.0e-12;
         req.nx = nx;
         req.ny = ny;
         req.width = width;
@@ -450,7 +456,7 @@ private:
             mlmat::modal::build_beam(p, K, M);
             res.error = mlmat::modal::solve_modal(K, M, static_cast<size_t>(req.count),
                                                   req.damping, req.dampalpha, req.dampbeta,
-                                                  solution);
+                                                  solution, 2);   // even rows = deflections
             if (!res.error.empty())
                 return;
             res.type_name = req.is_bar ? "bar" : "beam";
@@ -575,6 +581,7 @@ private:
 
         res.freqs = std::move(solution.freqs);
         res.sigmas = std::move(solution.sigmas);
+        res.masses = std::move(solution.masses);
     }
 
     void solve_worker(const request_t& req)
@@ -669,11 +676,11 @@ private:
 
         bool ok = true;
 
-        // --- modal parameter matrix: 2-plane, jit dim (modes, 1) ---
+        // --- modal parameter matrix: 3-plane, jit dim (modes, 1) ---
         {
             max::t_jit_matrix_info want{};
             want.type = max::_jit_sym_float64;
-            want.planecount = 2;
+            want.planecount = 3;
             want.dimcount = 2;
             want.dim[0] = static_cast<long>(n_modes);
             want.dim[1] = 1;
@@ -689,6 +696,7 @@ private:
                     auto* cell = reinterpret_cast<double*>(data + i * info.dimstride[0]);
                     cell[0] = res.freqs[i];
                     cell[1] = res.sigmas[i];
+                    cell[2] = (i < res.masses.size()) ? res.masses[i] : 1.0;
                 }
             }
             max::object_method(modal_m, max::_jit_sym_lock, savelock);
@@ -797,7 +805,7 @@ void mlmat_modal_assist(void* x, void* b, long io, long index, char* s)
         snprintf(s, 64, "messages");
     else {
         switch (index) {
-            case 0: snprintf(s, 64, "(matrix) modal parameters: plane 0 = freq Hz, plane 1 = decay 1/s"); break;
+            case 0: snprintf(s, 64, "(matrix) modal parameters: planes = freq Hz, decay 1/s, modal mass kg"); break;
             case 1: snprintf(s, 64, "(matrix) mode shapes: 1D scan, or a 2D grid (x, y, modes)"); break;
             default: snprintf(s, 64, "dumpout"); break;
         }

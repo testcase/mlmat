@@ -239,6 +239,40 @@ static void test_membrane()
         check_close(sol.freqs[i], analytic[i], 1e-6, what);
     }
 
+    // modal masses: the PUBLISHED-shape convention, exact for the
+    // grid structures -- mu*W*H/4 / (grid max)^2 per mode. the
+    // discrete product structure makes the grid max separable:
+    // max over the grid of |sin(m pi i/(nx+1)) sin(n pi j/(ny+1))|
+    // is the product of the 1D maxes (e.g. ny=5's n=2 mode has its
+    // antinode at j=1.5: grid max 0.866, inflation exactly
+    // 1/0.866^2 = 4/3 -- measured). the (m,n) order follows the
+    // same frequency sort as the spectrum check
+    {
+        auto grid_max = [](size_t k, size_t nodes) {
+            double s = 0.0;
+            for (size_t i = 1; i <= nodes; ++i)
+                s = std::max(s, std::abs(std::sin(double(k) * M_PI * double(i)
+                                              / double(nodes + 1))));
+            return s;
+        };
+        std::vector<std::pair<double, double>> expected;   // (freq, mass)
+        for (size_t m = 1; m <= p.nx; ++m)
+            for (size_t n = 1; n <= p.ny; ++n) {
+                const double w2 = (p.tension / p.density)
+                    * (4.0 * std::sin(m * M_PI / (2.0 * (p.nx + 1))) * std::sin(m * M_PI / (2.0 * (p.nx + 1))) / (dx * dx)
+                     + 4.0 * std::sin(n * M_PI / (2.0 * (p.ny + 1))) * std::sin(n * M_PI / (2.0 * (p.ny + 1))) / (dy * dy));
+                const double smax = grid_max(m, p.nx) * grid_max(n, p.ny);
+                expected.emplace_back(std::sqrt(w2) / (2.0 * M_PI),
+                                      p.density * p.width * p.height / 4.0 / (smax * smax));
+            }
+        std::sort(expected.begin(), expected.end());
+        for (size_t i = 0; i < sol.freqs.size(); ++i) {
+            char what[128];
+            std::snprintf(what, sizeof(what), "membrane mode %zu modal mass", i);
+            check_close(sol.masses[i], expected[i].second, 1e-6, what);
+        }
+    }
+
     // the raw node grid is what the decompose publishes: max-abs
     // normalized per mode (all membrane DOFs are node values, so
     // there is no rotation inflation here)
@@ -278,6 +312,24 @@ static void test_string_and_rod()
     // continuum sanity: the fundamental approaches (1/2L) sqrt(T/mu)
     check_close(sol.freqs[0], std::sqrt(sp.tension / mu) / (2.0 * sp.length), 0.05,
                 "string fundamental near continuum");
+
+    // modal masses: the exact modal mass of the PUBLISHED-shape
+    // convention -- the shape normalized on its SOLVE GRID. the
+    // mass-normalized eigenvector deflated by its grid deflection
+    // max carries m*(N+1)/2 / max_i|sin|^2 = mu*L/2 / max^2: the
+    // continuum mu*L/2 inflated when an antinode misses the node
+    // grid (mode 5 at N=24: grid max 0.951, inflation exactly
+    // 1/0.951^2 -- measured 1.106). at the decompose's default
+    // resolution the effect is sub-1%
+    for (size_t i = 0; i < sol.freqs.size(); ++i) {
+        double smax = 0.0;
+        for (size_t node = 1; node <= sp.nodes; ++node)
+            smax = std::max(smax, std::abs(std::sin(double(i + 1) * M_PI
+                                         * double(node) / double(sp.nodes + 1))));
+        char what[128];
+        std::snprintf(what, sizeof(what), "string mode %zu modal mass", i);
+        check_close(sol.masses[i], mu * sp.length / 2.0 / (smax * smax), 1e-6, what);
+    }
 
     arma::mat rs = mlmat::modal::resample_node_shapes(sol.shapes, 129);
     check(rs.n_rows == 129 && rs.n_cols == sol.shapes.n_cols, "string resample dimensions");

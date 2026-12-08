@@ -66,6 +66,12 @@ struct membrane_params_t {
 struct modal_solution_t {
     std::vector<double> freqs;  ///< Hz
     std::vector<double> sigmas; ///< envelope decay rates (sigma = zeta * omega), 1/s
+    std::vector<double> masses; ///< modal mass per mode, kg, in the
+                                ///< PUBLISHED-shape convention (the
+                                ///< shape as output, max-abs 1: its
+                                ///< kinetic energy is 1/2 mass
+                                ///< qdot^2) -- the physical anchor
+                                ///< for force-driving the bank
     arma::mat shapes;           ///< (dof x modes), max-abs normalized
 };
 
@@ -423,10 +429,29 @@ inline void build_circular(const circular_params_t& p, arma::mat& K, arma::mat& 
 /// frequency -- boundary/clamp losses; beta grows with frequency --
 /// air and internal losses), normalize shapes, keep the lowest
 /// `count` non-rigid modes. returns an error string on failure.
+///
+/// deflection_step selects the deflection DOFs among the raw
+/// eigenvector's rows (0, step, 2*step, ...): 1 for the structures
+/// whose every DOF is a deflection (string, rod, tube, membrane,
+/// plate, circular), 2 for the Hermite beam (even rows are node
+/// deflections, odd rows the rotations, which run beta/L larger --
+/// the same rotation inflation the scan renormalization fixes).
+/// the modal masses are computed in the PUBLISHED-shape convention:
+/// the Cholesky-reduced eigenvectors are mass-normalized (phi^T M
+/// phi = 1), so the shape u = phi / s (s = the DEFLECTION-GRID max)
+/// carries modal mass 1/s^2 -- u's kinetic energy exactly
+/// 1/2 (1/s^2) qdot^2. this is exact for the grid-published
+/// structures (membrane, plate, circular); for the chain structures
+/// the dense scan's renormalization can exceed the grid max when an
+/// antinode falls between nodes (sub-1% at the decompose's default
+/// resolution), and for the beam the rotation energy is correctly
+/// included through the full-DOF deflation. the mass anchors
+/// mlmat.modal~'s physical force input.
 inline std::string solve_modal(const arma::mat& K, const arma::mat& M,
                                size_t count, double damping_zeta,
                                double damping_alpha, double damping_beta,
-                               modal_solution_t& out)
+                               modal_solution_t& out,
+                               size_t deflection_step = 1)
 {
     if (K.n_rows != K.n_cols || M.n_rows != M.n_cols || K.n_rows != M.n_rows)
         return "internal matrix size mismatch.";
@@ -461,6 +486,7 @@ inline std::string solve_modal(const arma::mat& K, const arma::mat& M,
     // lambda_max swallowed a 9.98 Hz fundamental at 64 elements)
     out.freqs.clear();
     out.sigmas.clear();
+    out.masses.clear();
     const double lam_max = (eigval.size() ? eigval.max() : 0.0);
     const double eps = std::max(1e-30, 1e-11 * std::abs(lam_max));
     std::vector<arma::uword> kept;
@@ -478,6 +504,14 @@ inline std::string solve_modal(const arma::mat& K, const arma::mat& M,
             zeta = 0.999;   // over/critically damped: clamp
         out.freqs.push_back(f);
         out.sigmas.push_back(zeta * omega);
+        // modal mass in the published-shape convention: the raw
+        // eigenvector is mass-normalized (phi^T M phi = 1), so the
+        // deflection-max-normalized shape carries 1 / s_defl^2
+        double s_defl = 0.0;
+        const size_t step = std::max<size_t>(1, deflection_step);
+        for (arma::uword r = 0; r < phi.n_rows; r += step)
+            s_defl = std::max(s_defl, std::abs(phi(r, i)));
+        out.masses.push_back(s_defl > 0.0 ? 1.0 / (s_defl * s_defl) : 1.0);
         kept.push_back(i);
     }
     if (kept.empty())

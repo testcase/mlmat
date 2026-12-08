@@ -69,6 +69,17 @@ namespace modal {
 // section 1: the shape grid and windowed gains (phase 0)
 // =========================================================================
 
+/// a non-owning view of the shape grid (modal~ passes its ModalData
+/// layout directly; shape_grid_t converts implicitly). same layout:
+/// 1D scans row-major (positions x modes); 2D grids
+/// ((x * n_y + y) * n_modes + m)
+struct shape_grid_view_t {
+    size_t n_modes = 0;
+    size_t n_positions = 0; ///< 1D: the position scan; 2D: the x node count
+    size_t n_y = 0;         ///< 0 for 1D scans; the y node count for 2D grids
+    const double* shapes = nullptr;
+};
+
 /// the resampled mode shapes in modal~'s layout. 1D structures
 /// (string, rod, tube, bar, beam) publish a position scan:
 /// n_y == 0, row p holds mode values shapes[p * n_modes + m].
@@ -79,12 +90,17 @@ struct shape_grid_t {
     size_t n_positions = 0; ///< 1D: the position scan; 2D: the x node count
     size_t n_y = 0;         ///< 0 for 1D scans; the y node count for 2D grids
     std::vector<double> shapes;
+
+    operator shape_grid_view_t() const
+    {
+        return shape_grid_view_t{ n_modes, n_positions, n_y, shapes.data() };
+    }
 };
 
 /// per-mode gains from linear interpolation of a 1D position scan.
 /// (modal~'s original shape_gains, verbatim -- pos clamped to
 /// [0,1], the scan's last interval reachable with f == 1)
-inline void shape_gains_point_1d(const shape_grid_t& g, double pos, std::vector<double>& gains)
+inline void shape_gains_point_1d(const shape_grid_view_t& g, double pos, std::vector<double>& gains)
 {
     gains.assign(g.n_modes, 0.0);
     if (g.n_positions < 2 || g.n_modes == 0)
@@ -93,15 +109,15 @@ inline void shape_gains_point_1d(const shape_grid_t& g, double pos, std::vector<
     const size_t r0 = std::min(static_cast<size_t>(t), g.n_positions - 2);
     const size_t r1 = r0 + 1;
     const double f = t - double(r0);
-    const double* row0 = g.shapes.data() + r0 * g.n_modes;
-    const double* row1 = g.shapes.data() + r1 * g.n_modes;
+    const double* row0 = g.shapes +r0 * g.n_modes;
+    const double* row1 = g.shapes +r1 * g.n_modes;
     for (size_t m = 0; m < g.n_modes; ++m)
         gains[m] = row0[m] * (1.0 - f) + row1[m] * f;
 }
 
 /// per-mode gains from bilinear interpolation of a 2D node grid.
 /// (modal~'s original shape_gains_2d, verbatim)
-inline void shape_gains_point_2d(const shape_grid_t& g, double xpos, double ypos,
+inline void shape_gains_point_2d(const shape_grid_view_t& g, double xpos, double ypos,
                                  std::vector<double>& gains)
 {
     gains.assign(g.n_modes, 0.0);
@@ -115,10 +131,10 @@ inline void shape_gains_point_2d(const shape_grid_t& g, double xpos, double ypos
     const size_t y1 = y0 + 1;
     const double fx = tx - double(x0);
     const double fy = ty - double(y0);
-    const double* c00 = g.shapes.data() + (x0 * g.n_y + y0) * g.n_modes;
-    const double* c10 = g.shapes.data() + (x1 * g.n_y + y0) * g.n_modes;
-    const double* c01 = g.shapes.data() + (x0 * g.n_y + y1) * g.n_modes;
-    const double* c11 = g.shapes.data() + (x1 * g.n_y + y1) * g.n_modes;
+    const double* c00 = g.shapes +(x0 * g.n_y + y0) * g.n_modes;
+    const double* c10 = g.shapes +(x1 * g.n_y + y0) * g.n_modes;
+    const double* c01 = g.shapes +(x0 * g.n_y + y1) * g.n_modes;
+    const double* c11 = g.shapes +(x1 * g.n_y + y1) * g.n_modes;
     for (size_t m = 0; m < g.n_modes; ++m) {
         const double a = c00[m] * (1.0 - fx) + c10[m] * fx;
         const double b = c01[m] * (1.0 - fx) + c11[m] * fx;
@@ -128,7 +144,7 @@ inline void shape_gains_point_2d(const shape_grid_t& g, double xpos, double ypos
 
 /// dispatch: 1D structures have position scans (n_y == 0); 2D
 /// structures have node grids
-inline void shape_gains_point(const shape_grid_t& g, double xpos, double ypos,
+inline void shape_gains_point(const shape_grid_view_t& g, double xpos, double ypos,
                              std::vector<double>& gains)
 {
     if (g.n_y > 0)
@@ -187,7 +203,7 @@ inline void window_taps(double width, std::vector<double>& offsets, std::vector<
 /// the part of the structure that is actually there. 2D grids use
 /// the separable product of the 1D window on both axes. width 0 (or
 /// negative) is exactly the point interaction.
-inline void shape_gains_windowed(const shape_grid_t& g, double xpos, double ypos, double width,
+inline void shape_gains_windowed(const shape_grid_view_t& g, double xpos, double ypos, double width,
                                  std::vector<double>& gains)
 {
     if (!(width > 0.0) || g.n_modes == 0) {
