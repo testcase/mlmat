@@ -74,7 +74,7 @@
       671.0,
       22.0
      ],
-     "text": "mlmat.modal~ @pickpos 0.05 @pickpos2 0.95 @gain 20000 @ex1type bow @ex1speed 0.05 @ex1pressure 0.3 @ex1pos 0.3"
+     "text": "mlmat.modal~ 2 @pickpos 0.05 @pickpos2 0.95 @gain 20000 @ex1type bow @ex1speed 0.05 @ex1pressure 0.3 @ex1pos 0.3"
     }
    },
    {

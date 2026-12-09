@@ -103,7 +103,7 @@ public:
     MIN_TAGS        { "jitter, mlmat, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal~, mlmat.buffer_stft, jit.matrix" };
-    MIN_DISCUSSION  {"Send bang to solve the current structure's modes and output two matrices from the two matrix outlets. Choose the structure with <at>structure</at>: bar (a free-free flexural beam, marimba-style), beam (a fixed-free cantilever), membrane (a rectangle fixed on all edges), string (a wire under tension, fixed at both ends), rod (longitudinal waves, free-free), tube (an air column, naturally driven by a flow signal; <at>sealed</at> 1 for a stopped pipe), plate (a simply-supported rectangle, Kirchhoff) or circular (a round drum head, fixed rim; <at>nx</at> radial rings, <at>ny</at> angular sectors, <at>radius</at> the head radius). A pluck releases a static displacement and a strike injects velocity (a hammer blow); lateral plucks excite flexural bar modes, not a rod's longitudinal ones. For bar and beam the physical parameters are <at>length</at> (m), <at>elements</at>, <at>youngs</at> (GPa), <at>density</at> (kg/m^3), <at>area</at> (mm^2) and <at>inertia</at> (mm^4). A string is <at>length</at> (m), <at>tension</at> (N), <at>density</at> (kg/m^3) and <at>area</at> (mm^2, the wire cross-section: mu = rho A); a nonzero <at>inertia</at> adds bending stiffness, the stiff-string shimmer (a round wire of diameter d in mm uses pi d^4 over 64); a rod is the beam's set minus <at>inertia</at>. For membrane they are <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>tension</at> (N/m) and <at>density</at> (kg/m^2, mass per area); <at>nx</at> and <at>ny</at> set both the solve grid and the striking resolution. A tube is <at>length</at> (m), <at>radius</at> (m, end correction) and <at>temperature</at> (degrees Celsius); a plate is <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>thickness</at> (m), <at>youngs</at> (GPa), <at>density</at> (kg/m^3) and <at>poisson</at>. Damping is a constant modal ratio in percent of critical (<at>damping</at> 0.1 is a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head) plus optional Rayleigh terms: <at>dampalpha</at> falls with frequency (boundary and clamp losses) and <at>dampbeta</at> grows with frequency (air and internal losses -- drum heads want 1 to 10); each is the additional damping percent at 1 kHz. Outlet 0 sends the modal parameter matrix (plane 0 = frequency in Hz, plane 1 = decay rate); outlet 1 sends the mode shapes: a 1D position scan for the line structures, or the full 2D node grid for membrane and plate (every mode strikeable anywhere on the surface). mlmat.modal~ expects them as its two matrix inputs. Large meshes take seconds to solve: bang explicitly rather than on attribute changes. A new bang while solving re-solves when the current one finishes -- last-write-wins, so dragged parameters converge on their final value."};
+    MIN_DISCUSSION  {"Send bang to solve the current structure's modes and output two matrices from the two matrix outlets. Choose the structure with <at>structure</at>: bar (a free-free flexural beam, marimba-style), beam (a fixed-free cantilever), membrane (a rectangle fixed on all edges), string (a wire under tension, fixed at both ends), rod (longitudinal waves, free-free), tube (an air column, naturally driven by a flow signal; <at>sealed</at> 1 for a stopped pipe), plate (a simply-supported rectangle, Kirchhoff) or circular (a round drum head, fixed rim; <at>nx</at> radial rings, <at>ny</at> angular sectors, <at>radius</at> the head radius). A pluck releases a static displacement and a strike injects velocity (a hammer blow); lateral plucks excite flexural bar modes, not a rod's longitudinal ones. For bar and beam the physical parameters are <at>length</at> (m), <at>elements</at>, <at>youngs</at> (GPa), <at>density</at> (kg/m^3), <at>area</at> (mm^2) and <at>inertia</at> (mm^4). A string is <at>length</at> (m), <at>tension</at> (N), <at>density</at> (kg/m^3) and <at>area</at> (mm^2, the wire cross-section: mu = rho A); a nonzero <at>inertia</at> adds bending stiffness, the stiff-string shimmer (a round wire of diameter d in mm uses pi d^4 over 64); a rod is the beam's set minus <at>inertia</at>. For membrane they are <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>tension</at> (N/m) and <at>density</at> (kg/m^2, mass per area); <at>nx</at> and <at>ny</at> set both the solve grid and the striking resolution. A tube is <at>length</at> (m), <at>radius</at> (m, end correction) and <at>temperature</at> (degrees Celsius); a plate is <at>nx</at>, <at>ny</at>, <at>width</at> (m), <at>height</at> (m), <at>thickness</at> (m), <at>youngs</at> (GPa), <at>density</at> (kg/m^3) and <at>poisson</at>. Damping is a constant modal ratio in percent of critical (<at>damping</at> 0.1 is a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head) plus optional Rayleigh terms: <at>dampalpha</at> falls with frequency (boundary and clamp losses) and <at>dampbeta</at> grows with frequency (air and internal losses -- drum heads want 1 to 10); each is the additional damping percent at 1 kHz. Outlet 0 sends the modal parameter matrix (plane 0 = frequency in Hz, plane 1 = decay rate, plane 2 = modal mass in kg -- the physical anchor for mlmat.modal~'s contact objects); outlet 1 sends the mode shapes: a 1D position scan for the line structures, or the full 2D node grid for membrane and plate (every mode strikeable anywhere on the surface). mlmat.modal~ expects them as its two matrix inputs. Every successful solve also reports the model's perceived pitch from the dumpout as a pitch message followed by the frequency in raw Hz: the first partial for the line structures, bars and beams (struck-bar pitch perception is the first partial), and 0 for the membrane, plate and circular structures, which have no pitch percept. Large meshes take seconds to solve: bang explicitly rather than on attribute changes. A new bang while solving re-solves when the current one finishes -- last-write-wins, so dragged parameters converge on their final value."};
 
     // --- structure ---
     // (the attribute is named "structure", not "type": the mop wrap
@@ -319,7 +319,16 @@ public:
 
             m_max_wrapper = x;   // the delivery timer's output path needs it
 
-            max::max_jit_obex_dumpout_set(x, max::outlet_new(x, nullptr));
+            // the dumpout outlet: we keep the pointer ourselves and
+            // emit DIRECTLY with outlet_anything -- the obex
+            // indirection (object_obex_dumpout) was silently losing
+            // the "pitch" message (the user's [print] test on this
+            // outlet showed nothing at all, while the emission code
+            // demonstrably ran -- it sits after the console summary
+            // that prints). the outlet is still registered with the
+            // obex too, for jit conventions
+            m_dumpout = max::outlet_new(x, nullptr);
+            max::max_jit_obex_dumpout_set(x, m_dumpout);
             const max::t_jit_err e1 = max::max_jit_mop_setup(x);
             const max::t_jit_err e2 = max::max_jit_mop_inputs(x);
             const max::t_jit_err e3 = max::max_jit_mop_outputs(x);
@@ -449,6 +458,8 @@ private:
     // the max wrapper (stored during mop_setup; the delivery timer
     // outputs through it)
     max::t_object* m_max_wrapper = nullptr;
+    void* m_dumpout = nullptr;   // the dumpout outlet (mop_setup), emitted on directly
+    std::atomic_flag m_diag_done { ATOMIC_FLAG_INIT };   // one-shot triage
 
     // the worker: PURE armadillo, no Max/jit calls whatsoever
     static void solve_worker_impl(const request_t& req, result_t& res)
@@ -789,6 +800,21 @@ private:
                      ? "2D grid " + std::to_string(res.grid_x) + " x " + std::to_string(res.grid_y)
                      : "1D scan " + std::to_string(n_positions) + " positions")
              << endl;
+
+        // the model's perceived pitch, out the DUMPOUT: the first
+        // partial for the line structures, bars and beams (struck-bar
+        // pitch perception is the first partial -- marimba and celesta
+        // bars are the classic case); 0 for the 2D structures
+        // (membrane, plate, circular), which have no pitch percept.
+        // raw Hz, unrounded -- consumers can round. emitted DIRECTLY
+        // on the outlet pointer captured at mop_setup (see there)
+        const double pitch = (res.grid_x > 0) ? 0.0 : res.freqs[0];
+        max::t_atom a;
+        max::atom_setfloat(&a, static_cast<max::t_atom_float>(pitch));
+        max::outlet_anything(m_dumpout, max::gensym("pitch"), 1, &a);
+        // ONE-SHOT DIAGNOSTIC (strip after the pitch round verifies)
+        if (!m_diag_done.test_and_set())
+            cout << "[decompose] pitch " << pitch << " sent to dumpout" << endl;
     }
 };
 
@@ -819,7 +845,7 @@ void mlmat_modal_assist(void* x, void* b, long io, long index, char* s)
         switch (index) {
             case 0: snprintf(s, 64, "(matrix) params: freq Hz, decay 1/s, modal mass kg"); break;
             case 1: snprintf(s, 64, "(matrix) mode shapes: 1D scan, or a 2D grid (x, y, modes)"); break;
-            default: snprintf(s, 64, "dumpout"); break;
+            default: snprintf(s, 64, "dumpout (pitch)"); break;
         }
     }
 }

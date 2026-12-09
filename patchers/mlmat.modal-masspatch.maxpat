@@ -427,6 +427,57 @@
      ],
      "text": "mass (g)"
     }
+   },
+   {
+    "box": {
+     "maxclass": "newobj",
+     "id": "obj-route-pitch",
+     "patching_rect": [
+      640,
+      100,
+      90,
+      22
+     ],
+     "text": "route pitch",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ]
+    }
+   },
+   {
+    "box": {
+     "maxclass": "flonum",
+     "id": "obj-pitch",
+     "patching_rect": [
+      640,
+      130,
+      80,
+      22
+     ],
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      "float"
+     ],
+     "parameter_enable": 0
+    }
+   },
+   {
+    "box": {
+     "maxclass": "comment",
+     "id": "obj-l-pitch",
+     "patching_rect": [
+      640,
+      82,
+      140,
+      15
+     ],
+     "text": "pitch (Hz): watch it sag under the mass",
+     "numinlets": 1,
+     "numoutlets": 0
+    }
    }
   ],
   "lines": [
@@ -668,6 +719,30 @@
      ],
      "source": [
       "obj-tgl",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-dec",
+      2
+     ],
+     "destination": [
+      "obj-route-pitch",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-route-pitch",
+      0
+     ],
+     "destination": [
+      "obj-pitch",
       0
      ]
     }
