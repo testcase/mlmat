@@ -268,9 +268,17 @@ enum class excite_type : int {
     disturb,     ///< a fixed one-sided barrier at +distance
     disturb2,    ///< fixed barriers at +/- distance (the rattle)
     bow,         ///< friction-coupled moving surface
-    reed         ///< pressure-controlled valve (clarinet / sax / oboe): reads the
+    reed,        ///< pressure-controlled valve (clarinet / sax / oboe): reads the
                  ///< acoustic pressure at the mouthpiece, lets through a
                  ///< Bernoulli flow modulated by the reed's opening
+    lips,        ///< the brass lip valve: a unilateral mass-spring valve that
+                 ///< mouth pressure OPENS (the lips part into the mouthpiece);
+                 ///< its own resonance is the pitch control -- the lip
+                 ///< frequency locks onto the pipe's harmonic series
+    jet          ///< the flute jet: an air jet crossing the embouchure, arriving
+                 ///< DELAYED (the transit time is the phase that selects the
+                 ///< register), driving a saturating flow -- jet speed pulls
+                 ///< the pitch between mode locks and overblows at the octave
 };
 
 /// an object's parameters (physical units -- the attributes phase 2
@@ -316,6 +324,33 @@ struct excite_params_t {
     // TUBE: the contact read (d) IS the acoustic pressure at the
     // mouthpiece in the tube's formulation, scaled by d_scale into
     // kPa
+    //
+    // LIPS (the brass valve): stiff = the lip RESONANCE FREQUENCY in
+    // Hz (the player's tension -- the pitch control: the lip valve
+    // locks onto the pipe resonance nearest it, so one slider walks
+    // the harmonic series of an open pipe, the bugle). pressure =
+    // the mouth pressure in kPa (brass plays at 1-3), which OPENS
+    // the lips into the mouthpiece; the lip pair is a unilateral
+    // mass-spring (the lips cannot pass through each other: the
+    // opening clamps at 0), the spring constant k = mass *
+    // (2 pi stiff)^2. mass = the lip mass in kg (grams at the
+    // attribute; 1e-5 - 1e-3 is the range), damp = the lip
+    // damping (the lip Q sets the lock's sharpness; ~critical at
+    // 12 * mass). the same volume-acceleration coupling and the
+    // same d_scale calibration as the reed
+    //
+    // JET (the flute drive): an air jet crosses the embouchure and
+    // arrives at the edge DELAYED by the transit time dist / speed
+    // -- the delay's phase is the register selector (the jet
+    // reinforces the mode whose half period matches the transit).
+    // the delayed acoustic pressure read drives a saturating (tanh)
+    // flow: speed = the jet speed in m/s (10-60: slower breathier,
+    // faster brighter and higher -- the pitch pulls with jet speed
+    // and overblows at the octave), dist = the embouchure-to-edge
+    // distance in m (mm at the attribute; the flue's lip plate),
+    // pressure = the jet drive (kPa-scale, the blowing strength:
+    // 0 is exactly silent). the jet is the breathiest excite: the
+    // turbulence seed rides the read at a larger fraction
 };
 
 /// an object's state (audio-owned -- it must survive matrix flips,
@@ -327,8 +362,19 @@ struct excite_state_t {
                       ///< injection differentiates the flow, and the previous sample
                       ///< rides here (static reed: previous lowpassed flow in v's slot
                       ///< -- see the reed case for the slot map)
-    uint32_t noise = 0; ///< the reed's turbulence LCG state (the breath-noise seed)
+    uint32_t noise = 0; ///< the reed/lips/jet turbulence LCG state (the breath-noise seed)
     bool fired = false; ///< hammer / gravstrike: inert until the first fire()
+
+    // the JET's delay line: the jet crosses the embouchure and its
+    // deflection acts at the edge a transit time later -- the ring
+    // buffer holds the acoustic read's history. fixed at 512
+    // samples (~12 ms at 44.1 kHz, ~3x a real embouchure transit)
+    // so the state stays a plain copyable struct that modal~ can
+    // hold per slot and carry across matrix flips
+    static constexpr size_t k_delay = 512;
+    double delay[k_delay] = { 0.0 };
+    size_t delay_pos = 0;   ///< the ring write position
+    size_t delay_len = 0;   ///< samples currently in flight (grows until k_delay)
 };
 
 /// fire a one-shot object (hammer / gravstrike): the amplitude
@@ -699,6 +745,181 @@ inline double excite_step(const excite_params_t& p, excite_state_t& s, double d,
             f = (flow - s.w) / T;
             s.w = flow;
         }
+        if (f > p.force_limit)
+            return p.force_limit;
+        if (f < -p.force_limit)
+            return -p.force_limit;
+        return f;
+    }
+
+    case excite_type::lips: {
+        // the brass lip valve -- the reed's QUASI-STATIC mirror
+        // turned DYNAMIC: the mouth pressure OPENS the lips into
+        // the mouthpiece (the reed closes), the spring closes
+        // them, and the lips cannot pass through each other (a
+        // UNILATERAL mass-spring: the opening clamps at 0). the
+        // lips' own resonance is the pitch control: the player's
+        // tension sets the lip frequency (@stiff in Hz, the spring
+        // k = m (2 pi stiff)^2), and the lip valve LOCKS ONTO the
+        // pipe resonance nearest it -- one slider walks the
+        // harmonic series of an open pipe, the bugle.
+        //
+        // the loop: the net pressure across the lips (mouth minus
+        // the acoustic read, kPa, calibrated by the same d_scale)
+        // drives the lip mass; the lip opening gates a Bernoulli
+        // flow; the flow enters the modes through the same
+        // VOLUME-ACCELERATION coupling. at the lip resonance the
+        // phase of the (driven, mass-spring) lip response plus the
+        // delay-free pressure feedback sustains the oscillation;
+        // away from resonance the lips buzz weakly and the pipe
+        // stays quiet (real brass: the note is lipped into place)
+        //
+        // the slot map: z = the lip OPENING (rest 0 = closed), v =
+        // its rate, w = the previous flow (the increment's other
+        // end). the turbulence seed rides the pressure read like
+        // the reed's
+        if (p.pressure == 0.0 || p.stiff <= 0.0 || p.mass <= 0.0) {
+            s.z = 0.0;
+            s.v = 0.0;
+            s.w = 0.0;
+            return 0.0;
+        }
+        s.noise = s.noise * 1664525u + 1013904223u;
+        const double dither =
+            (double(int32_t(s.noise >> 9) & 0xFFFF) / 32768.0 - 1.0) * 0.02;
+        const double dp = p.pressure - d * p.d_scale + dither;   // kPa
+        // the lip dynamics: k = m omega^2 with the resolution cap
+        // (an over-stiff tension request degrades to the
+        // resolution-limit valve instead of exploding past Nyquist
+        // -- the same convention as the reed's spring). the drive:
+        // the canonical lip face -- the steady opening at 1 kPa is
+        // half the aperture (a stiffer tension opens less per Pa,
+        // physically right, and the flow scale matches the reed's
+        // so the shared d_scale calibration carries over). the
+        // DAMPING is a RATIO: c = 2 zeta m omega_lip -- a fixed
+        // c/sqrt(km) would make the lip Q collapse as 1/f_lip
+        // (overdamped at the series' bottom, dead at its top --
+        // found headlessly; the ratio keeps the lock's sharpness
+        // uniform across the harmonic walk)
+        const double kg = p.mass;
+        const double omega_lip = 2.0 * M_PI * p.stiff;
+        const double K = std::min(kg * omega_lip * omega_lip,
+                                  0.2 * kg / (T * T));
+        const double c_eff = std::min(2.0 * std::max(p.damp, 1e-3) * kg
+                                        * omega_lip,
+                                      0.5 * kg / T);
+        s.v += (0.5 * K * dp - K * s.z - c_eff * s.v) / kg * T;
+        s.z += s.v * T;
+        if (s.z < 0.0) {
+            s.z = 0.0;         // the lips cannot pass through each other
+            if (s.v < 0.0)
+                s.v = 0.0;     // and do not bounce off the closed seat
+        }
+        // the aperture flow: the lips' own opening gates the same
+        // smoothed Bernoulli characteristic as the reed's -- the
+        // brass aperture is WIDER than a reed slit (the whole lip
+        // breadth), so the flow per opening is larger; the factor
+        // is the robustness knob (found headlessly: at 1 the locks
+        // are marginal, at 3 the harmonic walk speaks reliably)
+        const double eps = std::max(p.stiff * 0.01, 1.0);
+        const double dp_mag = std::sqrt(dp * dp + eps * eps);
+        const double flow = 3.0 * s.z * (dp / dp_mag) * std::sqrt(2.0 * dp_mag);
+        // the volume-acceleration injection: the increment of the
+        // raw flow (the lip mass band-limits)
+        const double f = (flow - s.w) / T;
+        s.w = flow;
+        if (f > p.force_limit)
+            return p.force_limit;
+        if (f < -p.force_limit)
+            return -p.force_limit;
+        return f;
+    }
+
+    case excite_type::jet: {
+        // the flute drive -- the DELAY is the mechanism. a jet of
+        // air crosses the embouchure and acts at the edge a
+        // transit time later: tau = dist / speed (the jet's own
+        // speed, not the acoustic wave). the delayed acoustic
+        // pressure read drives a SATURATING flow (the jet's
+        // deflection is bounded -- tanh, the standard jet-drive
+        // characteristic), injected through the volume-acceleration
+        // coupling. the oscillation condition is the PHASE through
+        // the delay: the jet reinforces the mode whose half period
+        // matches the transit, so jet speed selects the register,
+        // pulls the pitch between locks (the flute's gliss) and
+        // overblows at the octave -- the breathiest excite: the
+        // turbulence seed rides the read at a larger fraction than
+        // the reed's (the jet is audible breath)
+        if (p.pressure == 0.0 || p.speed <= 0.0 || p.distance <= 0.0) {
+            s.z = 0.0;
+            s.w = 0.0;
+            s.delay_pos = 0;
+            s.delay_len = 0;
+            return 0.0;
+        }
+        s.noise = s.noise * 1664525u + 1013904223u;
+        const double dither =
+            (double(int32_t(s.noise >> 9) & 0xFFFF) / 32768.0 - 1.0)
+            * p.pressure * 0.02;
+        const double read = d * p.d_scale + dither;   // kPa
+        // the ring: the delayed read (the transit in samples,
+        // clamped to the buffer; a slower jet or a wider
+        // embouchure walks toward the full buffer)
+        const double transit = p.distance / p.speed;          // s
+        long lag = static_cast<long>(std::lround(transit / T));
+        if (lag < 1)
+            lag = 1;
+        if (lag > long(excite_state_t::k_delay))
+            lag = long(excite_state_t::k_delay);
+        // fill the ring on the first samples; the delayed value
+        // reads 0 until the jet's history exists (a jet arriving
+        // before it exists is silence -- the attack's wind
+        // build-up)
+        double delayed = 0.0;
+        if (s.delay_len >= static_cast<size_t>(lag)) {
+            const size_t back = (s.delay_pos + excite_state_t::k_delay
+                                - static_cast<size_t>(lag))
+                              % excite_state_t::k_delay;
+            delayed = s.delay[back];
+        }
+        s.delay[s.delay_pos] = read;
+        s.delay_pos = (s.delay_pos + 1) % excite_state_t::k_delay;
+        if (s.delay_len < excite_state_t::k_delay)
+            ++s.delay_len;
+        // the JET'S OWN RESPONSE WINDOW: the jet's lateral
+        // deflection integrates along the transit -- its
+        // hydrodynamic gain falls past the half-period condition
+        // (the higher odd-cycle solutions are suppressed by the
+        // jet's own wave growth). two cascaded one-poles on the
+        // delayed read at fc ~ 0.6 / tau reproduce the selection:
+        // the half-period band passes, the next odd multiple sits
+        // well past the cutoff. WITHOUT this the derivative
+        // injection gives every mode the same loop gain and some
+        // high mode is always near-phase -- the jet plays the top
+        // register at every speed (found headlessly)
+        const double fc = 0.6 / std::max(transit, 1e-9);
+        const double alpha = std::min(1.0,
+            2.0 * M_PI * fc * T / (1.0 + 2.0 * M_PI * fc * T));
+        s.z += alpha * (delayed - s.z);   // pole 1 (z)
+        s.v += alpha * (s.z - s.v);       // pole 2 (v)
+        const double windowed = s.v;
+        // the saturating jet drive, CALIBRATED like the reed: the
+        // small-signal gain 0.177 = 1/(2 sqrt(2)) makes the loop
+        // margin L = 5 at the reference mode (the same convention
+        // as the reed's 0.5/sqrt(stiff): flow_gain * d_scale *
+        // G_ref = 5, and d_scale * G_ref = 2 L sqrt(stiff) is
+        // bank-independent). the drive sets the SATURATION point
+        // (the breathiness and the level), not the gain. the
+        // sign: a positive pressure at the edge pushes the jet
+        // OUT of the pipe -- the flip that makes the delayed loop
+        // self-reinforcing at the half-period transit
+        const double sat_scale = std::max(p.pressure, 0.1);
+        const double flow = -0.177 * sat_scale
+            * std::tanh(windowed / sat_scale);
+        // the volume-acceleration injection (the raw increment --
+        // the jet drive is band-limited by the saturation)
+        const double f = (flow - s.w) / T;
+        s.w = flow;
         if (f > p.force_limit)
             return p.force_limit;
         if (f < -p.force_limit)

@@ -48,6 +48,12 @@
 //     free); flutters at the closing pressure (the beat regime) and
 //     exactly dead past it; a reed at a pressure node cannot drive
 //     the pipe
+//   - lips and jet on the open tube (sin(n pi x) harmonic modes):
+//     zero pressure/drive exactly free; the lips lock near the
+//     pipe modes with the real bend (the played pitch between the
+//     lip setting and the mode, sharper with pressure); the jet's
+//     register selection (the fundamental in its speed band, the
+//     breath floor outside)
 
 #include "../../source/projects/shared/mlmat_modal_excite.hpp"
 
@@ -1283,6 +1289,166 @@ static void test_reed()
 }
 
 // =========================================================================
+// the lips and the jet on the open tube (the brass and flute families)
+// =========================================================================
+
+// the open tube's analytic bank: modes sin(n pi x), the harmonic
+// series, equal modal masses (the FD open tube's). the excite
+// position is the open pipe's pressure ANTINODE -- pos 0.5 (the
+// ends are pressure NODES for an open pipe; the stopped tube's
+// mouthpiece convention does not transfer -- found headlessly: the
+// jet at pos 0.98 reads sin(n pi 0.98) ~ 0.06 and its loop lands
+// at 0.04, total silence at every jet speed)
+static void test_lips_jet()
+{
+    const size_t K = 8;
+    const double f1 = 282.0;
+    const double Mmode = 1.38e-4;
+    const double zeta = 0.011;
+
+    std::vector<double> freqs(K), masses(K, Mmode), sg(K);
+    for (size_t k = 0; k < K; ++k) {
+        freqs[k] = double(k + 1) * f1;
+        // pos 0.504 (the scan's rounded row 64): the odd modes
+        // couple fully, the even ones only slightly -- the same
+        // geometry the demo's pos 0.5 gives through interpolation
+        sg[k] = std::sin(double(k + 1) * M_PI * 0.504);
+    }
+
+    // the calib convention: the loss-free f1's impedance
+    const double gref = 1.0 / (2.0 * zeta * 2.0 * M_PI * f1 * Mmode);
+    const double d_scale = 2.0 * 5.0 * std::sqrt(8.0) / gref;
+
+    // run: the played frequency (mode-0 crossings) + rms levels
+    struct res_t { double freq, m0, m1; };
+    auto run = [&](const mlmat::modal::excite_params_t& p, double seconds) {
+        bank_t bank;
+        bank.init(freqs, masses, zeta);
+        mlmat::modal::excite_state_t s;
+        std::vector<double> y1(K), y2(K);
+        const long n = long(seconds * kSR);
+        const long w = long((seconds - 0.5) * kSR);
+        long xings = 0, lc = 0;
+        double prev = 0.0, l0 = 0.0, l1 = 0.0;
+        for (long it = 0; it < n; ++it) {
+            for (size_t k = 0; k < K; ++k) {
+                y1[k] = bank.modes[k].y1;
+                y2[k] = bank.modes[k].y2;
+            }
+            const double d = mlmat::modal::contact_displacement(y1.data(), sg.data(), K);
+            const double v = mlmat::modal::contact_velocity(y1.data(), y2.data(), sg.data(),
+                                                           K, kT);
+            const double F = mlmat::modal::excite_step(p, s, d, v, kT);
+            bank.step(F, sg);
+            if (it >= w) {
+                l0 += bank.modes[0].y1 * bank.modes[0].y1;
+                l1 += bank.modes[1].y1 * bank.modes[1].y1;
+                ++lc;
+                if (it > w) {
+                    if ((bank.modes[0].y1 >= 0.0) != (prev >= 0.0))
+                        ++xings;
+                    prev = bank.modes[0].y1;
+                }
+            }
+        }
+        res_t r;
+        r.freq = double(xings) / 2.0 / (double(lc) / kSR);
+        r.m0 = std::sqrt(l0 / lc);
+        r.m1 = std::sqrt(l1 / lc);
+        return r;
+    };
+
+    auto lips_params = [&](double f_lip, double mouth, double zeta_lip) {
+        mlmat::modal::excite_params_t p;
+        p.type = mlmat::modal::excite_type::lips;
+        p.stiff = f_lip;           // Hz (the lip tension)
+        p.pressure = mouth;        // kPa
+        p.mass = 1.0e-4;           // kg (0.1 g at the attribute)
+        p.damp = zeta_lip;         // the damping RATIO
+        p.d_scale = d_scale;
+        return p;
+    };
+
+    // zero mouth pressure: the lips are off, the bank exactly free
+    {
+        bank_t bank;
+        bank.init(freqs, masses, 0.0);
+        bank.modes[0].start_amplitude(1.0);
+        auto p = lips_params(480.0, 0.0, 0.03);
+        mlmat::modal::excite_state_t s;
+        std::vector<double> y1(K), y2(K);
+        const double E0 = bank.energy();
+        for (long it = 0; it < long(0.2 * kSR); ++it) {
+            for (size_t k = 0; k < K; ++k) {
+                y1[k] = bank.modes[k].y1;
+                y2[k] = bank.modes[k].y2;
+            }
+            const double d = mlmat::modal::contact_displacement(y1.data(), sg.data(), K);
+            const double F = mlmat::modal::excite_step(p, s, d, 0.0, kT);
+            bank.step(F, sg);
+        }
+        check_close(bank.energy(), E0, 1e-9, "zero-pressure lips are exactly free");
+    }
+
+    // the lips: the harmonic-series lock with the bend -- the lip
+    // setting below a mode locks near it, the played pitch between
+    // the lip setting and the mode (real players lip notes)
+    {
+        const res_t r = run(lips_params(480.0, 2.0, 0.03), 3.0);
+        check(r.m0 > 0.1, "lips sustain a strong buzz near the pipe's modes");
+        check(r.freq > 480.0 && r.freq < 640.0,
+              "lips lock between the lip setting and the pipe mode (the bend)");
+        // the pressure response: harder = louder, sharper
+        const res_t r5 = run(lips_params(480.0, 5.0, 0.03), 3.0);
+        check(r5.m0 > r.m0, "lips play louder at higher mouth pressure");
+        check(r5.freq >= r.freq, "lips sharpen as you blow harder");
+    }
+
+    auto jet_params = [&](double speed, double drive) {
+        mlmat::modal::excite_params_t p;
+        p.type = mlmat::modal::excite_type::jet;
+        p.speed = speed;          // m/s
+        p.distance = 0.010;       // the embouchure-to-edge distance
+        p.pressure = drive;       // the drive (the saturation point)
+        p.d_scale = d_scale;
+        return p;
+    };
+
+    // zero drive: the jet is off, exactly free
+    {
+        bank_t bank;
+        bank.init(freqs, masses, 0.0);
+        bank.modes[0].start_amplitude(1.0);
+        auto p = jet_params(8.0, 0.0);
+        mlmat::modal::excite_state_t s;
+        std::vector<double> y1(K), y2(K);
+        const double E0 = bank.energy();
+        for (long it = 0; it < long(0.2 * kSR); ++it) {
+            for (size_t k = 0; k < K; ++k) {
+                y1[k] = bank.modes[k].y1;
+                y2[k] = bank.modes[k].y2;
+            }
+            const double d = mlmat::modal::contact_displacement(y1.data(), sg.data(), K);
+            const double F = mlmat::modal::excite_step(p, s, d, 0.0, kT);
+            bank.step(F, sg);
+        }
+        check_close(bank.energy(), E0, 1e-9, "zero-drive jet is exactly free");
+    }
+
+    // the jet: the register selection -- the fundamental speaks in
+    // its speed band, and outside the band the jet falls to its
+    // breath floor (the overblow gap)
+    {
+        const res_t r = run(jet_params(8.0, 1.0), 3.0);
+        check(r.m0 > 0.1, "the jet sustains the fundamental in its speed band");
+        check_close(r.freq, f1, 0.06, "the jet plays the pipe's fundamental");
+        const res_t r30 = run(jet_params(30.0, 1.0), 3.0);
+        check(r30.m0 < 0.01 * r.m0,
+              "outside the speed band the jet falls to its breath floor");
+    }
+}
+
+// =========================================================================
 
 int main()
 {
@@ -1296,6 +1462,7 @@ int main()
     test_bow();
     test_multimode();
     test_reed();
+    test_lips_jet();
 
     std::printf("modal excite: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
