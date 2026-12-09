@@ -64,9 +64,9 @@ using mlmat::modal::shape_grid_view_t;
 #define MLMAT_EX_TYPE_ATTR(N) \
     attribute<min::symbol> ex##N##type { this, "ex" #N "type", "off", \
         description { \
-            "Contact object " #N "'s type. Bounce is a free mass resting under gravity, rattling chaotically. Hammer is fired once with the amplitude as impact velocity (ex " #N " fire; the strike message also fires object 1). Gravstrike is a hammer that keeps falling back for repeated strikes. Disturb is a fixed barrier at ex" #N "dist off the rest plane; disturb2 has barriers on both sides. Bow is a friction-coupled moving surface. Alias for ex " #N " type." \
+            "Contact object " #N "'s type. Bounce is a free mass resting under gravity, rattling chaotically. Hammer is fired once with the amplitude as impact velocity (ex " #N " fire; the strike message also fires object 1). Gravstrike is a hammer that keeps falling back for repeated strikes. Disturb is a fixed barrier at ex" #N "dist off the rest plane; disturb2 has barriers on both sides. Bow is a friction-coupled moving surface. Reed is a pressure-controlled valve for the tube: mouth pressure via ex" #N "pressure (kPa), reed hardness via ex" #N "stiff (the closing pressure, kPa) -- the clarinet, sax and oboe family. Alias for ex " #N " type." \
         }, \
-        range {"off", "bounce", "hammer", "gravstrike", "disturb", "disturb2", "bow"}, \
+        range {"off", "bounce", "hammer", "gravstrike", "disturb", "disturb2", "bow", "reed"}, \
         setter { MIN_FUNCTION { \
             const auto s = static_cast<min::symbol>(args[0]); \
             if (s == min::symbol("off")) m_ex_slot[N - 1].type = static_cast<int>(excite_type::off); \
@@ -76,6 +76,7 @@ using mlmat::modal::shape_grid_view_t;
             else if (s == min::symbol("disturb")) m_ex_slot[N - 1].type = static_cast<int>(excite_type::disturb); \
             else if (s == min::symbol("disturb2")) m_ex_slot[N - 1].type = static_cast<int>(excite_type::disturb2); \
             else if (s == min::symbol("bow")) m_ex_slot[N - 1].type = static_cast<int>(excite_type::bow); \
+            else if (s == min::symbol("reed")) m_ex_slot[N - 1].type = static_cast<int>(excite_type::reed); \
             return args; \
         } } \
     };
@@ -107,13 +108,23 @@ using mlmat::modal::shape_grid_view_t;
 
 // the audio-side refresh: slot N's scalar attributes into its mirror
 // (SI units; the human units convert here -- the @youngs GPa
-// precedent). invoked once per slot at the top of the slot loop
+// precedent). the conversion is TYPE-AWARE for the attribute the
+// reed reinterprets: stiff is N/mm -> N/m (x 1e6) for the contact
+// types, but the reed's stiff is its closing pressure in kPa and
+// passes through RAW -- the engine's reed case takes kPa directly
+// (mass is grams -> kg for every type; damp, speed and pressure
+// are already SI/raw for both meanings). this is the ONE conversion
+// site: the attribute is the user contract, the mirror carries the
+// type's SI semantics, and the engine receives exactly its
+// documented units. invoked once per slot at the top of the slot
+// loop
 #define MLMAT_EX_REFRESH(N) \
     { \
         ex_slot_t& m = m_ex_slot[N - 1]; \
         m.width = static_cast<double>(ex##N##width); \
         m.mass = static_cast<double>(ex##N##mass) * 1.0e-3; \
-        m.stiff = static_cast<double>(ex##N##stiff) * 1.0e6; \
+        m.stiff = static_cast<double>(ex##N##stiff) \
+            * (m.type == static_cast<int>(excite_type::reed) ? 1.0 : 1.0e6); \
         m.damp = static_cast<double>(ex##N##damp); \
         m.stroke = static_cast<double>(ex##N##stroke) * 1.0e-3; \
         m.dist = static_cast<double>(ex##N##dist) * 1.0e-3; \
@@ -128,7 +139,7 @@ public:
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal_decompose, mlmat.oscbank~, resonator~, oscbank~" };
-    MIN_DISCUSSION  {"Feed the left (signal) inlet an excitation force: each mode is driven proportionally to the mode shape at <at>strikepos</at>. The pluck message (pluck position amplitude [tilt]) releases a static displacement at that position: amp is the fundamental's displacement and higher modes start (f1/fk)^tilt down. tilt 2.0 (the default) is the interior-displacement release (the physical 1/n^2 spectrum, soft and fingertip-dark); 1.0 is the bridge-transduction balance real string instruments have (their body is driven by the shape slope at the bridge, one power brighter); 0.0 is flat. The strike message injects velocity (a hammer blow) whose modal content is flat in frequency. The output is the sum of the ringing modes weighted by the mode shapes at <at>pickpos</at>. The modes themselves come as matrices from mlmat.modal_decompose: connect its parameter and shape outlets directly to this object's two matrix inlets -- either matrix into either inlet, routing is by content (a 2-plane 2d matrix is the parameters; a 1-plane 2d matrix is a 1D shape scan; a 1-plane 3d matrix is a 2D node grid). Membrane and plate shapes are the full 2D node grid, so every mode is strikeable anywhere on the surface: the strike, pick and touch positions are 1 or 2 values -- along the length for 1D structures, (x, y) points on membrane and plate (one value sets x and keeps y, two values set both). Damping lives in the parameter matrix (plane 1), so damping changes mean re-solving or editing the matrix. A live touch (<at>touchpos</at>, <at>touchdepth</at>) emulates a finger resting on the structure: each mode's decay rate gains touchdepth times its squared shape value there, so modes with an antinode at the touch are choked and modes with a node keep ringing -- a harmonic touch. <at>transpose</at> retunes the whole bank uniformly, what a tension change does, applied to the ringing sound. Modes whose shape amplitude at the strike position is (near) zero are skipped from synthesis, and decayed modes fall out of the active list: cost tracks the actual ring. The parameter matrix carries the modal masses on plane 2 (mlmat.modal_decompose publishes them), which anchor the physical objects: <at>ex1type</at> places a contact object on the structure -- bounce (a free mass resting on it, rattling under gravity), hammer (fired by the strike message, amplitude as velocity in m/s, with felt stiffness <at>ex1stiff</at> in N/mm and losses <at>ex1damp</at>), gravstrike (a hammer that falls back after the blow), disturb / disturb2 (fixed barriers at <at>ex1dist</at> mm off the rest plane -- a buzz, one- or two-sided) and bow (friction-coupled, <at>ex1speed</at> m/s and <at>ex1pressure</at> N; the self-oscillation lives near slip speed, so bow speed around 0.02 to 0.1 works). The object couples through the mode shapes at <at>ex1pos</at> averaged over a spatial window <at>ex1width</at> (a felt face, a fingertip: modes shorter than the window are suppressed). FOUR contact objects exist, each with its own attribute family -- ex1type through ex4pressure, identical in form; unused ones are off and cost nothing. With a 2-plane parameter matrix (no mass plane) the objects still run but the physical units are nominal. A second pickup (instantiate mlmat.modal~ 2 or more) reads the same resonators at <at>pickpos2</at> from the second signal outlet -- two pickup positions make the clavinet-style phase comb, and each pickup has a window (<at>pickwidth</at>, <at>pick2width</at>) like a wide pickup face. The Mass object (<at>masspos</at>, <at>mass</at> in grams, <at>masswidth</at>) is the touch's frequency-domain twin: a mass loading the structure detunes each mode by its squared shape value there, so antinode modes sag flat while node modes stay put -- inharmonic, and a rich sound when masspos is modulated along the ringing structure. An optional integer argument at instantiation sets the number of pickup outputs (minimum 1, the default): mlmat.modal~ 4 makes four. The count is fixed at instantiation (Max cannot add outlets later, and @attribute values arrive after construction -- too late to create them). Pickups are configured by index with the pickup message: pickup 3 pos 0.7 0.5 places it, pickup 3 width 0.05 sets its window (pickpos and pickpos2 are aliases for pickups 1 and 2). Contact objects are configured by index too, with the ex message: ex 2 type bow, ex 2 pos 0.7 0.5, ex 2 speed 0.05, ex 2 fire 0.5 -- every ex parameter routes through that object's ex-numbered attributes (ex 2 speed 0.05 is @ex2speed), so the message and the attributes are two spellings of one state, and fire is the only message-only parameter (an event, not state)."};
+    MIN_DISCUSSION  {"Feed the left (signal) inlet an excitation force: each mode is driven proportionally to the mode shape at <at>strikepos</at>. The pluck message (pluck position amplitude [tilt]) releases a static displacement at that position: amp is the fundamental's displacement and higher modes start (f1/fk)^tilt down. tilt 2.0 (the default) is the interior-displacement release (the physical 1/n^2 spectrum, soft and fingertip-dark); 1.0 is the bridge-transduction balance real string instruments have (their body is driven by the shape slope at the bridge, one power brighter); 0.0 is flat. The strike message injects velocity (a hammer blow) whose modal content is flat in frequency. The output is the sum of the ringing modes weighted by the mode shapes at <at>pickpos</at>. The modes themselves come as matrices from mlmat.modal_decompose: connect its parameter and shape outlets directly to this object's two matrix inlets -- either matrix into either inlet, routing is by content (a 2-plane 2d matrix is the parameters; a 1-plane 2d matrix is a 1D shape scan; a 1-plane 3d matrix is a 2D node grid). Membrane and plate shapes are the full 2D node grid, so every mode is strikeable anywhere on the surface: the strike, pick and touch positions are 1 or 2 values -- along the length for 1D structures, (x, y) points on membrane and plate (one value sets x and keeps y, two values set both). Damping lives in the parameter matrix (plane 1), so damping changes mean re-solving or editing the matrix. A live touch (<at>touchpos</at>, <at>touchdepth</at>) emulates a finger resting on the structure: each mode's decay rate gains touchdepth times its squared shape value there, so modes with an antinode at the touch are choked and modes with a node keep ringing -- a harmonic touch. <at>transpose</at> retunes the whole bank uniformly, what a tension change does, applied to the ringing sound. Modes whose shape amplitude at the strike position is (near) zero are skipped from synthesis, and decayed modes fall out of the active list: cost tracks the actual ring. The parameter matrix carries the modal masses on plane 2 (mlmat.modal_decompose publishes them), which anchor the physical objects: <at>ex1type</at> places a contact object on the structure -- bounce (a free mass resting on it, rattling under gravity), hammer (fired by the strike message, amplitude as velocity in m/s, with felt stiffness <at>ex1stiff</at> in N/mm and losses <at>ex1damp</at>), gravstrike (a hammer that falls back after the blow), disturb / disturb2 (fixed barriers at <at>ex1dist</at> mm off the rest plane -- a buzz, one- or two-sided), bow (friction-coupled, <at>ex1speed</at> m/s and <at>ex1pressure</at> N; the self-oscillation lives near slip speed, so bow speed around 0.02 to 0.1 works) and reed (a pressure-controlled valve for the tube, the clarinet family: mouth pressure <at>ex1pressure</at> kPa against the reed's closing pressure <at>ex1stiff</at> kPa, at <at>ex1pos</at> near 1 -- the sealed end, where the pressure antinode and the mouthpiece are; it is silent below a threshold near a third of the closing pressure except for a faint breath noise, and plays the tube's own resonances over the playing range. Past the closing pressure an established tone keeps flapping -- the reed seated part-cycle, the beat regime -- until the mouth pressure exceeds the closing pressure plus the tone's own swing, so the quieter registers choke sooner; a fresh attack from rest past it is silent). The object couples through the mode shapes at <at>ex1pos</at> averaged over a spatial window <at>ex1width</at> (a felt face, a fingertip: modes shorter than the window are suppressed). FOUR contact objects exist, each with its own attribute family -- ex1type through ex4pressure, identical in form; unused ones are off and cost nothing. With a 2-plane parameter matrix (no mass plane) the objects still run but the physical units are nominal. A second pickup (instantiate mlmat.modal~ 2 or more) reads the same resonators at <at>pickpos2</at> from the second signal outlet -- two pickup positions make the clavinet-style phase comb, and each pickup has a window (<at>pickwidth</at>, <at>pick2width</at>) like a wide pickup face. The Mass object (<at>masspos</at>, <at>mass</at> in grams, <at>masswidth</at>) is the touch's frequency-domain twin: a mass loading the structure detunes each mode by its squared shape value there, so antinode modes sag flat while node modes stay put -- inharmonic, and a rich sound when masspos is modulated along the ringing structure. An optional integer argument at instantiation sets the number of pickup outputs (minimum 1, the default): mlmat.modal~ 4 makes four. The count is fixed at instantiation (Max cannot add outlets later, and @attribute values arrive after construction -- too late to create them). Pickups are configured by index with the pickup message: pickup 3 pos 0.7 0.5 places it, pickup 3 width 0.05 sets its window (pickpos and pickpos2 are aliases for pickups 1 and 2). Contact objects are configured by index too, with the ex message: ex 2 type bow, ex 2 pos 0.7 0.5, ex 2 speed 0.05, ex 2 fire 0.5 -- every ex parameter routes through that object's ex-numbered attributes (ex 2 speed 0.05 is @ex2speed), so the message and the attributes are two spellings of one state, and fire is the only message-only parameter (an event, not state)."};
 
     // --- the pickup state. DECLARED HERE, BEFORE THE ATTRIBUTES:
     // min runs each attribute's DEFAULT through its setter at
@@ -354,11 +365,11 @@ public:
     MLMAT_EX_SCALAR_ATTR(1, width, 0.0, 0.0, 1.0,
         "Width of the contact in normalized position units -- the object couples through the mode shapes averaged over a smooth window (a felt face, a fingertip), suppressing modes shorter than the window. 0 is a point.")
     MLMAT_EX_SCALAR_ATTR(1, mass, 5.0, 0.001, 10000.0,
-        "Contact object mass in grams (bounce, hammer, gravstrike): a coin 2, a marble 5, a heavy beater 20.")
+        "Contact object mass in grams (bounce, hammer, gravstrike): a coin 2, a marble 5, a heavy beater 20. For the reed it is the cane's effective mass: 0 is the static reed (the simple clarinet), 0.01 to 0.5 the dynamic reed with its own resonance (the squealy sax); heavier reeds degrade to slower valves at the sample-rate limit.")
     MLMAT_EX_SCALAR_ATTR(1, stiff, 100.0, 0.01, 2000.0,
-        "Contact stiffness in N per mm (felt hardness for a hammer, rigidity for a barrier): soft felt 1, hard 500. Stiffer than the sample rate can express degrades to the resolution-limit spring, still elastic.")
+        "Contact stiffness in N per mm (felt hardness for a hammer, rigidity for a barrier): soft felt 1, hard 500. Stiffer than the sample rate can express degrades to the resolution-limit spring, still elastic. For the reed it is the closing pressure in kPa (soft cane 4, hard 15): the pressure difference that seats the reed.")
     MLMAT_EX_SCALAR_ATTR(1, damp, 0.0, 0.0, 1000.0,
-        "Contact damping in N s per m -- the felt's or barrier's own losses. 0 is a perfectly elastic contact.")
+        "Contact damping in N s per m -- the felt's or barrier's own losses. 0 is a perfectly elastic contact. For the reed it is the cane's own losses (the dynamic reed only): 1 to 50 is the useful range, around 12 nearly critical for a hard reed.")
     MLMAT_EX_SCALAR_ATTR(1, stroke, 3.0, 0.0, 500.0,
         "Fired object travel in mm: a hammer or gravstrike starts this far off the structure when fired (ex 1 fire, or the strike message), so the blow lands a few milliseconds later.")
     MLMAT_EX_SCALAR_ATTR(1, dist, 2.0, 0.0, 500.0,
@@ -366,18 +377,18 @@ public:
     MLMAT_EX_SCALAR_ATTR(1, speed, 0.05, 0.0, 5.0,
         "Bow speed in m per s. 0 lifts the bow (exactly silent); the self-oscillation lives in the friction curve's negative-slope zone, so musical bow speeds are around the stick-slip scale, roughly 0.01 to 0.2.")
     MLMAT_EX_SCALAR_ATTR(1, pressure, 0.3, 0.0, 100.0,
-        "Bow pressure in N: how hard the bow presses the structure. Too little and it never sticks; too much and it drags the structure along without slipping.")
+        "Bow pressure in N: how hard the bow presses the structure. Too little and it never sticks; too much and it drags the structure along without slipping. For the reed it is the mouth (blowing) pressure in kPa: 0 is exactly silent, real clarinets play at 2 to 6, and a faint breath noise is always present while blowing (the turbulence that lets the reed speak at constant pressure).")
 
     MLMAT_EX_TYPE_ATTR(2)
     MLMAT_EX_POS_ATTR(2)
     MLMAT_EX_SCALAR_ATTR(2, width, 0.0, 0.0, 1.0,
         "Width of the contact in normalized position units -- the object couples through the mode shapes averaged over a smooth window (a felt face, a fingertip), suppressing modes shorter than the window. 0 is a point.")
     MLMAT_EX_SCALAR_ATTR(2, mass, 5.0, 0.001, 10000.0,
-        "Contact object mass in grams (bounce, hammer, gravstrike): a coin 2, a marble 5, a heavy beater 20.")
+        "Contact object mass in grams (bounce, hammer, gravstrike): a coin 2, a marble 5, a heavy beater 20. For the reed it is the cane's effective mass: 0 is the static reed (the simple clarinet), 0.01 to 0.5 the dynamic reed with its own resonance (the squealy sax); heavier reeds degrade to slower valves at the sample-rate limit.")
     MLMAT_EX_SCALAR_ATTR(2, stiff, 100.0, 0.01, 2000.0,
-        "Contact stiffness in N per mm (felt hardness for a hammer, rigidity for a barrier): soft felt 1, hard 500. Stiffer than the sample rate can express degrades to the resolution-limit spring, still elastic.")
+        "Contact stiffness in N per mm (felt hardness for a hammer, rigidity for a barrier): soft felt 1, hard 500. Stiffer than the sample rate can express degrades to the resolution-limit spring, still elastic. For the reed it is the closing pressure in kPa (soft cane 4, hard 15): the pressure difference that seats the reed.")
     MLMAT_EX_SCALAR_ATTR(2, damp, 0.0, 0.0, 1000.0,
-        "Contact damping in N s per m -- the felt's or barrier's own losses. 0 is a perfectly elastic contact.")
+        "Contact damping in N s per m -- the felt's or barrier's own losses. 0 is a perfectly elastic contact. For the reed it is the cane's own losses (the dynamic reed only): 1 to 50 is the useful range, around 12 nearly critical for a hard reed.")
     MLMAT_EX_SCALAR_ATTR(2, stroke, 3.0, 0.0, 500.0,
         "Fired object travel in mm: a hammer or gravstrike starts this far off the structure when fired (ex 2 fire), so the blow lands a few milliseconds later.")
     MLMAT_EX_SCALAR_ATTR(2, dist, 2.0, 0.0, 500.0,
@@ -385,18 +396,18 @@ public:
     MLMAT_EX_SCALAR_ATTR(2, speed, 0.05, 0.0, 5.0,
         "Bow speed in m per s. 0 lifts the bow (exactly silent); the self-oscillation lives in the friction curve's negative-slope zone, so musical bow speeds are around the stick-slip scale, roughly 0.01 to 0.2.")
     MLMAT_EX_SCALAR_ATTR(2, pressure, 0.3, 0.0, 100.0,
-        "Bow pressure in N: how hard the bow presses the structure. Too little and it never sticks; too much and it drags the structure along without slipping.")
+        "Bow pressure in N: how hard the bow presses the structure. Too little and it never sticks; too much and it drags the structure along without slipping. For the reed it is the mouth (blowing) pressure in kPa: 0 is exactly silent, real clarinets play at 2 to 6, and a faint breath noise is always present while blowing (the turbulence that lets the reed speak at constant pressure).")
 
     MLMAT_EX_TYPE_ATTR(3)
     MLMAT_EX_POS_ATTR(3)
     MLMAT_EX_SCALAR_ATTR(3, width, 0.0, 0.0, 1.0,
         "Width of the contact in normalized position units -- the object couples through the mode shapes averaged over a smooth window (a felt face, a fingertip), suppressing modes shorter than the window. 0 is a point.")
     MLMAT_EX_SCALAR_ATTR(3, mass, 5.0, 0.001, 10000.0,
-        "Contact object mass in grams (bounce, hammer, gravstrike): a coin 2, a marble 5, a heavy beater 20.")
+        "Contact object mass in grams (bounce, hammer, gravstrike): a coin 2, a marble 5, a heavy beater 20. For the reed it is the cane's effective mass: 0 is the static reed (the simple clarinet), 0.01 to 0.5 the dynamic reed with its own resonance (the squealy sax); heavier reeds degrade to slower valves at the sample-rate limit.")
     MLMAT_EX_SCALAR_ATTR(3, stiff, 100.0, 0.01, 2000.0,
-        "Contact stiffness in N per mm (felt hardness for a hammer, rigidity for a barrier): soft felt 1, hard 500. Stiffer than the sample rate can express degrades to the resolution-limit spring, still elastic.")
+        "Contact stiffness in N per mm (felt hardness for a hammer, rigidity for a barrier): soft felt 1, hard 500. Stiffer than the sample rate can express degrades to the resolution-limit spring, still elastic. For the reed it is the closing pressure in kPa (soft cane 4, hard 15): the pressure difference that seats the reed.")
     MLMAT_EX_SCALAR_ATTR(3, damp, 0.0, 0.0, 1000.0,
-        "Contact damping in N s per m -- the felt's or barrier's own losses. 0 is a perfectly elastic contact.")
+        "Contact damping in N s per m -- the felt's or barrier's own losses. 0 is a perfectly elastic contact. For the reed it is the cane's own losses (the dynamic reed only): 1 to 50 is the useful range, around 12 nearly critical for a hard reed.")
     MLMAT_EX_SCALAR_ATTR(3, stroke, 3.0, 0.0, 500.0,
         "Fired object travel in mm: a hammer or gravstrike starts this far off the structure when fired (ex 3 fire), so the blow lands a few milliseconds later.")
     MLMAT_EX_SCALAR_ATTR(3, dist, 2.0, 0.0, 500.0,
@@ -404,18 +415,18 @@ public:
     MLMAT_EX_SCALAR_ATTR(3, speed, 0.05, 0.0, 5.0,
         "Bow speed in m per s. 0 lifts the bow (exactly silent); the self-oscillation lives in the friction curve's negative-slope zone, so musical bow speeds are around the stick-slip scale, roughly 0.01 to 0.2.")
     MLMAT_EX_SCALAR_ATTR(3, pressure, 0.3, 0.0, 100.0,
-        "Bow pressure in N: how hard the bow presses the structure. Too little and it never sticks; too much and it drags the structure along without slipping.")
+        "Bow pressure in N: how hard the bow presses the structure. Too little and it never sticks; too much and it drags the structure along without slipping. For the reed it is the mouth (blowing) pressure in kPa: 0 is exactly silent, real clarinets play at 2 to 6, and a faint breath noise is always present while blowing (the turbulence that lets the reed speak at constant pressure).")
 
     MLMAT_EX_TYPE_ATTR(4)
     MLMAT_EX_POS_ATTR(4)
     MLMAT_EX_SCALAR_ATTR(4, width, 0.0, 0.0, 1.0,
         "Width of the contact in normalized position units -- the object couples through the mode shapes averaged over a smooth window (a felt face, a fingertip), suppressing modes shorter than the window. 0 is a point.")
     MLMAT_EX_SCALAR_ATTR(4, mass, 5.0, 0.001, 10000.0,
-        "Contact object mass in grams (bounce, hammer, gravstrike): a coin 2, a marble 5, a heavy beater 20.")
+        "Contact object mass in grams (bounce, hammer, gravstrike): a coin 2, a marble 5, a heavy beater 20. For the reed it is the cane's effective mass: 0 is the static reed (the simple clarinet), 0.01 to 0.5 the dynamic reed with its own resonance (the squealy sax); heavier reeds degrade to slower valves at the sample-rate limit.")
     MLMAT_EX_SCALAR_ATTR(4, stiff, 100.0, 0.01, 2000.0,
-        "Contact stiffness in N per mm (felt hardness for a hammer, rigidity for a barrier): soft felt 1, hard 500. Stiffer than the sample rate can express degrades to the resolution-limit spring, still elastic.")
+        "Contact stiffness in N per mm (felt hardness for a hammer, rigidity for a barrier): soft felt 1, hard 500. Stiffer than the sample rate can express degrades to the resolution-limit spring, still elastic. For the reed it is the closing pressure in kPa (soft cane 4, hard 15): the pressure difference that seats the reed.")
     MLMAT_EX_SCALAR_ATTR(4, damp, 0.0, 0.0, 1000.0,
-        "Contact damping in N s per m -- the felt's or barrier's own losses. 0 is a perfectly elastic contact.")
+        "Contact damping in N s per m -- the felt's or barrier's own losses. 0 is a perfectly elastic contact. For the reed it is the cane's own losses (the dynamic reed only): 1 to 50 is the useful range, around 12 nearly critical for a hard reed.")
     MLMAT_EX_SCALAR_ATTR(4, stroke, 3.0, 0.0, 500.0,
         "Fired object travel in mm: a hammer or gravstrike starts this far off the structure when fired (ex 4 fire), so the blow lands a few milliseconds later.")
     MLMAT_EX_SCALAR_ATTR(4, dist, 2.0, 0.0, 500.0,
@@ -423,7 +434,7 @@ public:
     MLMAT_EX_SCALAR_ATTR(4, speed, 0.05, 0.0, 5.0,
         "Bow speed in m per s. 0 lifts the bow (exactly silent); the self-oscillation lives in the friction curve's negative-slope zone, so musical bow speeds are around the stick-slip scale, roughly 0.01 to 0.2.")
     MLMAT_EX_SCALAR_ATTR(4, pressure, 0.3, 0.0, 100.0,
-        "Bow pressure in N: how hard the bow presses the structure. Too little and it never sticks; too much and it drags the structure along without slipping.")
+        "Bow pressure in N: how hard the bow presses the structure. Too little and it never sticks; too much and it drags the structure along without slipping. For the reed it is the mouth (blowing) pressure in kPa: 0 is exactly silent, real clarinets play at 2 to 6, and a faint breath noise is always present while blowing (the turbulence that lets the reed speak at constant pressure).")
 
     // --- inlets and outlets ---
     inlet<>  m_signal_inlet { this, "(signal) excitation force", "signal" };
@@ -673,10 +684,11 @@ public:
                         else if (ts == symbol("disturb")) t = static_cast<int>(excite_type::disturb); \
                         else if (ts == symbol("disturb2")) t = static_cast<int>(excite_type::disturb2); \
                         else if (ts == symbol("bow")) t = static_cast<int>(excite_type::bow); \
+                        else if (ts == symbol("reed")) t = static_cast<int>(excite_type::reed); \
                     } \
                     static const symbol ex_names[] = { "off", "bounce", "hammer", \
-                                                       "gravstrike", "disturb", "disturb2", "bow" }; \
-                    ex##N##type = ex_names[std::min(t, 6)]; \
+                                                       "gravstrike", "disturb", "disturb2", "bow", "reed" }; \
+                    ex##N##type = ex_names[std::min(t, 7)]; \
                 } else if (what == symbol("pos")) { \
                     atoms a; \
                     if (args.size() > 2) a.push_back(args[2]); \
@@ -850,6 +862,52 @@ public:
                                 inv += g * g / mk;
                         }
                         m_ex_params[s].eff_mass = inv > 0.0 ? 1.0 / inv : 1.0;
+                        // the REED's pressure calibration (d_scale):
+                        // with the volume-acceleration injection
+                        // (the flow enters the modes as its per-sample
+                        // increment -- see the reed case), the bank's
+                        // intrinsic peak impedance at an ANTINODE is
+                        // G = max_k 1 / (2 sigma_k M_k): the resonant
+                        // pressure response to a unit flow there,
+                        // real-valued (the increment cancels the
+                        // quadrature a raw-force injection leaves).
+                        // published shapes are max-abs normalized, so
+                        // G is a bank property -- position-INDEPENDENT,
+                        // and the reed's loop margin at its position
+                        // comes out as L * sg^2: a reed at a pressure
+                        // node cannot drive the pipe (physical), a
+                        // reed at the mouthpiece antinode plays at
+                        // full margin. the reed's flow slope at
+                        // mid-playing (dp = stiff/2) is
+                        // 0.5/sqrt(stiff) per kPa, so
+                        // d_scale = 2 L sqrt(stiff) / G sets the loop
+                        // margin L. L = 5: the speech threshold lands
+                        // at ~0.375 stiff (a real clarinet speaks
+                        // around 0.4 of its beat pressure), the
+                        // playing frequency sits exactly on the
+                        // resonant mode (the in-phase coupling does
+                        // not detune), and the read is physically
+                        // sized (~the mouth pressure). smaller L
+                        // speaks later (L=1 marginal at stiff/2);
+                        // much larger goes read-dominated (the mouth
+                        // pressure stops mattering) -- found by
+                        // headless sweep
+                        double gpeak = 0.0;
+                        for (size_t k = 0; k < D.n_modes; ++k) {
+                            if (!m_mode_active[k])
+                                continue;
+                            const double mk = k < m_mode_mass.size() ? m_mode_mass[k] : 1.0;
+                            const double sk = k < D.sigmas.size() ? D.sigmas[k] : 0.0;
+                            if (mk > 0.0 && sk > 0.0)
+                                gpeak = std::max(gpeak, 1.0 / (2.0 * sk * mk));
+                        }
+                        // the mirror's stiff carries the TYPE's SI
+                        // semantics (the type-aware boundary
+                        // conversion): kPa closing pressure for the
+                        // reed -- exactly what the engine takes
+                        const double stiff_kpa = std::max(m.stiff, 1e-9);
+                        m_ex_params[s].d_scale =
+                            gpeak > 0.0 ? 2.0 * 5.0 * std::sqrt(stiff_kpa) / gpeak : 0.0;
                     }
                 }
                 if (m.type != static_cast<int>(excite_type::off))

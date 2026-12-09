@@ -34,6 +34,16 @@
 //   - coupled 8-mode string (the analytic sine modes, gains through
 //     the shape grid): a dropped mass stays bounded and bounces; a
 //     bow sustains with stick-slip cycling
+//   - reed on the stopped tube (odd-harmonic modes, pressure shapes
+//     sin((2k+1) pi x / 2)): zero pressure exactly free; the breath-
+//     noise floor below the stiff/3 speech threshold (>= 30 dB under
+//     playing); speaks from a slow attack ramp (the turbulence seed
+//     -- constant pressure is a fixed point without it); sustained
+//     EXACTLY at f1 over the playing range, louder with mouth
+//     pressure; the register key (a touch at the 3rd harmonic's
+//     node) overblows a twelfth; flutters at the closing pressure
+//     (the beat regime) and exactly dead past it; a reed at a
+//     pressure node cannot drive the pipe
 
 #include "../../source/projects/shared/mlmat_modal_excite.hpp"
 
@@ -919,6 +929,278 @@ static void test_multimode()
 }
 
 // =========================================================================
+// the reed on the stopped tube (the volume-acceleration coupling)
+// =========================================================================
+
+// a 129-position scan of the stopped tube's pressure modes
+// sin((2k+1) pi x / 2): a pressure node at the open end (x = 0), the
+// antinode at the sealed end (x = 1) where the mouthpiece is
+static shape_grid_t tube_grid_1d(size_t n_modes, size_t n_pos)
+{
+    shape_grid_t g;
+    g.n_modes = n_modes;
+    g.n_positions = n_pos;
+    g.n_y = 0;
+    g.shapes.assign(n_pos * n_modes, 0.0);
+    for (size_t p = 0; p < n_pos; ++p) {
+        const double x = double(p) / double(n_pos - 1);
+        for (size_t k = 0; k < n_modes; ++k)
+            g.shapes[p * n_modes + k] = std::sin((2.0 * double(k) + 1.0) * M_PI * x / 2.0);
+    }
+    return g;
+}
+
+static void test_reed()
+{
+    const size_t K = 6;
+    const double f1 = 141.9;         // c/4L of the 0.6 m stopped tube
+    const double Mmode = 1.38e-4;   // the FD tube's modal masses: equal across modes
+    const double zeta = 0.002;
+    const double stiff = 8.0;        // kPa closing pressure
+
+    const shape_grid_t grid = tube_grid_1d(K, 129);
+    std::vector<double> sg_mouth, sg_bell;
+    mlmat::modal::shape_gains_point(grid, 0.98, 0.0, sg_mouth);   // the mouthpiece
+    mlmat::modal::shape_gains_point(grid, 0.02, 0.0, sg_bell);    // the open bell
+
+    std::vector<double> freqs(K);
+    std::vector<double> masses(K, Mmode);
+    for (size_t k = 0; k < K; ++k)
+        freqs[k] = (2.0 * double(k) + 1.0) * f1;   // odd harmonics only
+
+    // the d_scale calibration modal~ computes: the bank's INTRINSIC
+    // peak impedance at an antinode (the published shapes are
+    // max-abs normalized), G = max_k 1/(2 sigma M) --
+    // position-independent, so the reed's loop margin at its
+    // position is L * sg^2. L = 5 is the design margin
+    double gref = 0.0;
+    for (size_t k = 0; k < K; ++k) {
+        const double sigma = 2.0 * M_PI * freqs[k] * zeta;
+        gref = std::max(gref, 1.0 / (2.0 * sigma * Mmode));
+    }
+    const double L = 5.0;
+    const double d_scale = 2.0 * L * std::sqrt(stiff) / gref;
+
+    // run the bank; measure mode `mk` over an early and a late window
+    // (growth vs decay) and the late window's zero-crossing frequency.
+    // ramp_s > 0 ramps the mouth pressure linearly from 0 over ramp_s
+    // seconds then holds (the hand-dragged slider attack)
+    struct run_result_t { double early, late, freq; };
+    auto run = [&](double mouth, const std::vector<double>& sg,
+                   double seconds, double ramp_s = 0.0, size_t mk = 0,
+                   double zeta0 = -1.0) {
+        bank_t bank;
+        bank.init(freqs, masses, zeta);
+        if (zeta0 > 0.0)
+            bank.modes[0].init(freqs[0], zeta0, kT);   // a touched mode 1
+        mlmat::modal::excite_params_t p;
+        p.type = mlmat::modal::excite_type::reed;
+        p.pressure = mouth;
+        p.stiff = stiff;
+        p.d_scale = d_scale;
+        p.mass = 0.0;   // the STATIC reed (the simple clarinet)
+        mlmat::modal::excite_state_t s;
+        std::vector<double> y1(K), y2(K);
+        const long n = long(seconds * kSR);
+        const long w0 = long(0.6 * kSR), w1 = long(1.0 * kSR);
+        const long w2 = long((seconds - 0.5) * kSR);
+        double e2 = 0.0, l2 = 0.0;
+        long ec = 0, lc = 0, xings = 0;
+        double prev = 0.0;
+        for (long it = 0; it < n; ++it) {
+            p.pressure = ramp_s > 0.0
+                ? mouth * std::min(1.0, double(it) / (ramp_s * kSR))
+                : mouth;
+            for (size_t k = 0; k < K; ++k) {
+                y1[k] = bank.modes[k].y1;
+                y2[k] = bank.modes[k].y2;
+            }
+            const double d = mlmat::modal::contact_displacement(y1.data(), sg.data(), K);
+            const double v = mlmat::modal::contact_velocity(y1.data(), y2.data(), sg.data(),
+                                                           K, kT);
+            const double F = mlmat::modal::excite_step(p, s, d, v, kT);
+            bank.step(F, sg);
+            if (it >= w0 && it < w1) {
+                e2 += bank.modes[mk].y1 * bank.modes[mk].y1;
+                ++ec;
+            }
+            if (it >= w2) {
+                l2 += bank.modes[mk].y1 * bank.modes[mk].y1;
+                ++lc;
+                if (it > w2) {
+                    if ((bank.modes[mk].y1 >= 0.0) != (prev >= 0.0))
+                        ++xings;
+                    prev = bank.modes[mk].y1;
+                }
+            }
+        }
+        run_result_t r;
+        r.early = std::sqrt(e2 / ec);
+        r.late = std::sqrt(l2 / lc);
+        r.freq = double(xings) / 2.0 / (double(lc) / kSR);
+        return r;
+    };
+
+    // zero mouth pressure: the reed is OFF, the bank exactly free
+    // (a lossless bank, like the bow's zero-pressure check)
+    {
+        bank_t bank;
+        bank.init(freqs, masses, 0.0);
+        bank.modes[0].start_amplitude(1.0);
+        mlmat::modal::excite_params_t p;
+        p.type = mlmat::modal::excite_type::reed;
+        p.pressure = 0.0;
+        p.stiff = stiff;
+        p.d_scale = d_scale;
+        p.mass = 0.0;
+        mlmat::modal::excite_state_t s;
+        std::vector<double> y1(K), y2(K);
+        const double E0 = bank.energy();
+        for (long it = 0; it < long(0.2 * kSR); ++it) {
+            for (size_t k = 0; k < K; ++k) {
+                y1[k] = bank.modes[k].y1;
+                y2[k] = bank.modes[k].y2;
+            }
+            const double d = mlmat::modal::contact_displacement(y1.data(), sg_mouth.data(), K);
+            const double F = mlmat::modal::excite_step(p, s, d, 0.0, kT);
+            bank.step(F, sg_mouth);
+        }
+        check_close(bank.energy(), E0, 1e-9, "zero-pressure reed is exactly free");
+    }
+
+    // the PLAYING reference (used by the noise-floor pins below)
+    const run_result_t play4 = run(4.0, sg_mouth, 3.5);
+
+    // the CHOKE: past the closing pressure the reed is seated (h=0)
+    // and the dither cannot lift it -- the flow is gated exactly
+    // zero and the tube stays exactly silent. AT the closing
+    // pressure itself the static h = 0 and the dither flickers the
+    // reed off its seat -- the beat/flap regime, and the seeded loop
+    // (maximally negative slope there) sustains a loud flutter
+    {
+        const run_result_t r = run(1.5 * stiff, sg_mouth, 2.0);
+        check(r.late == 0.0 && r.early == 0.0,
+              "reed chokes past the closing pressure (exactly dead)");
+        const run_result_t b = run(stiff, sg_mouth, 3.5);
+        check(b.late > 1e-3, "reed flutters at the closing pressure (the beat regime)");
+    }
+
+    // below the speech threshold (~stiff/3, where the flow
+    // characteristic turns negative-slope): no self-oscillation --
+    // the TURBULENCE SEED's hiss floor only (a faint breath noise,
+    // >= 30 dB under the playing level), with no f1 tone
+    {
+        const run_result_t r = run(2.0, sg_mouth, 3.5);
+        check(r.late < play4.late / 30.0,
+              "reed below threshold stays at the breath-noise floor (no tone)");
+    }
+
+    // the TURBULENCE SEED: a hand-dragged slider (a slow ramp, no
+    // attack step) then constant pressure must SPEAK -- without
+    // the dither the system is a fixed point (constant flow -> zero
+    // volume acceleration -> nothing grows; found in Max: the reed
+    // only sounded while the pressure slider was moving)
+    {
+        const run_result_t r = run(4.0, sg_mouth, 3.5, 0.2);
+        check(r.late > 1e-3, "reed speaks after a slow attack ramp (the turbulence seed)");
+        check_close(r.freq, f1, 0.02, "slow-attack reed still plays at f1");
+    }
+
+    // the REGISTER KEY: a touch at 2/3 of the bore is the 3rd
+    // harmonic's node and the fundamental's antinode -- damping mode
+    // 1 hard makes the reed jump a twelfth (mode 2, 3 f1)
+    {
+        // modal~'s touch: sigma_1 += depth * shape(0.66)^2; depth 80
+        // with shape = sin(pi 0.66/2) ~ 0.866 gives sigma += 60/s
+        const double zeta_touch = zeta + 60.0 / (2.0 * M_PI * f1);
+        const run_result_t r = run(4.0, sg_mouth, 3.5, 0.0, 1, zeta_touch);
+        const run_result_t f0 = run(4.0, sg_mouth, 3.5, 0.0, 0, zeta_touch);
+        check_close(r.freq, 3.0 * f1, 0.03,
+                    "register key: the reed overblows a twelfth to the 3rd harmonic");
+        check(f0.late < play4.late / 30.0,
+              "register key: the damped fundamental stays at its noise floor");
+    }
+
+    // the playing range: SUSTAINED, exactly at f1 (the in-phase
+    // coupling does not detune), and louder at higher mouth pressure
+    {
+        const run_result_t r4 = play4;
+        const run_result_t r6 = run(6.0, sg_mouth, 3.5);
+        check(r4.late > 1e-3, "reed sustains in the playing range");
+        const double ratio = r4.late / std::max(r4.early, 1e-30);
+        check(ratio > 0.8 && ratio < 1.25,
+              "reed playing range is a limit cycle (neither growing nor decaying)");
+        check_close(r4.freq, f1, 0.02, "reed plays exactly at the pipe's f1");
+        check_close(r6.freq, f1, 0.02, "reed stays at f1 when blown harder");
+        check(r6.late > r4.late, "reed plays louder at higher mouth pressure");
+    }
+
+    // the reed at the OPEN BELL (a pressure node): physically unable
+    // to drive the pipe -- the loop margin is L * sg^2 there
+    {
+        const run_result_t r = run(4.0, sg_bell, 3.5);
+        check(r.late < play4.late / 30.0,
+              "reed at a pressure node cannot drive the pipe");
+    }
+
+    // the DYNAMIC reed (mass > 0): a cane-mass second-order valve
+    // still sustains at f1; the attribute's 0.001 g floor means
+    // "@exNmass 0" arrives as exactly 1e-6 kg and must read as the
+    // STATIC reed; and an over-heavy reed (the hammer default 5 g,
+    // inherited by a slot switched from a hammer) stays FINITE
+    // under the spring resolution cap -- it degrades to a slower
+    // valve instead of exploding past Nyquist
+    {
+        for (double m : { 1.0e-6, 5.0e-5, 5.0e-3 }) {
+            bank_t bank;
+            bank.init(freqs, masses, zeta);
+            mlmat::modal::excite_params_t p;
+            p.type = mlmat::modal::excite_type::reed;
+            p.pressure = 4.0;
+            p.stiff = stiff;
+            p.d_scale = d_scale;
+            p.mass = m;
+            mlmat::modal::excite_state_t s;
+            std::vector<double> y1(K), y2(K);
+            const long n = long(3.5 * kSR);
+            const long w2 = long(3.0 * kSR);
+            double l2 = 0.0;
+            long lc = 0, xings = 0;
+            double prev = 0.0;
+            bool finite = true;
+            for (long it = 0; it < n; ++it) {
+                for (size_t k = 0; k < K; ++k) {
+                    y1[k] = bank.modes[k].y1;
+                    y2[k] = bank.modes[k].y2;
+                }
+                const double d = mlmat::modal::contact_displacement(y1.data(), sg_mouth.data(), K);
+                const double v = mlmat::modal::contact_velocity(y1.data(), y2.data(),
+                                                               sg_mouth.data(), K, kT);
+                const double F = mlmat::modal::excite_step(p, s, d, v, kT);
+                bank.step(F, sg_mouth);
+                finite = finite && std::isfinite(d) && std::isfinite(bank.modes[0].y1);
+                if (it >= w2) {
+                    l2 += bank.modes[0].y1 * bank.modes[0].y1;
+                    ++lc;
+                    if (it > w2) {
+                        if ((bank.modes[0].y1 >= 0.0) != (prev >= 0.0))
+                            ++xings;
+                        prev = bank.modes[0].y1;
+                    }
+                }
+            }
+            const double late = std::sqrt(l2 / lc);
+            const double freq = double(xings) / 2.0 / (double(lc) / kSR);
+            check(finite, "dynamic reed stays finite (the resolution cap holds)");
+            if (m < 1e-4) {
+                check(late > 1e-3, "static and cane-mass reeds sustain");
+                check_close(freq, f1, 0.05, "static and cane-mass reeds play at f1");
+            }
+        }
+    }
+}
+
+// =========================================================================
 
 int main()
 {
@@ -931,6 +1213,7 @@ int main()
     test_disturb();
     test_bow();
     test_multimode();
+    test_reed();
 
     std::printf("modal excite: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

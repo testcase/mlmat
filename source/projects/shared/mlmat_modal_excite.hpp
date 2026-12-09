@@ -60,6 +60,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace mlmat {
@@ -266,7 +267,10 @@ enum class excite_type : int {
     gravstrike,  ///< fired once, gravity on (returns after the strike)
     disturb,     ///< a fixed one-sided barrier at +distance
     disturb2,    ///< fixed barriers at +/- distance (the rattle)
-    bow          ///< friction-coupled moving surface
+    bow,         ///< friction-coupled moving surface
+    reed         ///< pressure-controlled valve (clarinet / sax / oboe): reads the
+                 ///< acoustic pressure at the mouthpiece, lets through a
+                 ///< Bernoulli flow modulated by the reed's opening
 };
 
 /// an object's parameters (physical units -- the attributes phase 2
@@ -289,6 +293,29 @@ struct excite_params_t {
                               ///< point, when the caller knows it (phase 2 computes it
                               ///< from the bank: 1 / sum(sg_k^2 / M_k)). 0 = unknown
     double force_limit = 1.0e12; ///< N: overall force cap (barriers' last-resort bound)
+    double d_scale = 1.0;      ///< the REED's pressure calibration: the factor that
+                              ///< converts the modal read (d) into the same units as
+                              ///< the mouth pressure (kPa). modal~ computes it from
+                              ///< the bank: with the volume-acceleration injection the
+                              ///< bank's peak impedance at the excite position is
+                              ///< G = max_k sg_k^2 / (2 sigma_k M_k), and d_scale =
+                              ///< 2 L sqrt(stiff) / G sets the loop margin L (the
+                              ///< small-signal loop gain at mid-playing, dp = stiff/2).
+                              ///< 0 = uncalibrated (no oscillation)
+    // REED (the Worman/Schumacher valve): stiff = the reed's closing
+    // pressure in kPa (soft cane ~4, hard ~15; the pressure difference
+    // that fully seats the reed), pressure = the mouth (blowing)
+    // pressure in kPa (real clarinets play at 2-6, loud to 10),
+    // mass = the reed's effective mass in kg (like every other type;
+    // the attribute is grams at modal~'s boundary, and its 0.001 g
+    // floor means @exNmass 0 arrives here as 1e-6 kg): <= 1e-6 = the
+    // STATIC reed (the cane as a spring, the simple clarinet), 1e-5
+    // - 5e-4 (0.01-0.5 g) = the DYNAMIC reed (a second-order valve
+    // with its own resonance -- the squealy sax), damp = the reed's
+    // damping in N s/m (dynamic only). the reed is meant for the
+    // TUBE: the contact read (d) IS the acoustic pressure at the
+    // mouthpiece in the tube's formulation, scaled by d_scale into
+    // kPa
 };
 
 /// an object's state (audio-owned -- it must survive matrix flips,
@@ -296,6 +323,11 @@ struct excite_params_t {
 struct excite_state_t {
     double z = 0.0;   ///< m: the mass's bottom face position (positive off the rest plane)
     double v = 0.0;   ///< m/s: the mass's velocity (positive away from the structure)
+    double w = 0.0;   ///< the reed's previous (filtered) flow: the volume-acceleration
+                      ///< injection differentiates the flow, and the previous sample
+                      ///< rides here (static reed: previous lowpassed flow in v's slot
+                      ///< -- see the reed case for the slot map)
+    uint32_t noise = 0; ///< the reed's turbulence LCG state (the breath-noise seed)
     bool fired = false; ///< hammer / gravstrike: inert until the first fire()
 };
 
@@ -517,6 +549,161 @@ inline double excite_step(const excite_params_t& p, excite_state_t& s, double d,
             + (p.mu_static - p.mu_dynamic) * std::exp(-std::abs(vrel) / p.slip_speed);
         const double eps = 0.1 * p.slip_speed;   // the stick region's sharpness
         return -p.pressure * mu * std::tanh(vrel / eps);
+    }
+
+    case excite_type::reed: {
+        // the reed is the BOW'S MIRROR IMAGE: the bow reads velocity
+        // and injects force, the reed reads PRESSURE (d, which for
+        // the tube IS the acoustic pressure at the mouthpiece) and
+        // injects volume flow.
+        //
+        // THE VOLUME-ACCELERATION COUPLING: a flow source enters the
+        // acoustic wave equation as U'(t) -- the DERIVATIVE of the
+        // volume flow (continuity x Euler: p_tt = c^2 p_xx +
+        // (rho c^2 / A) U'(t) delta(x - x0)) -- so the flow is
+        // injected as the per-sample INCREMENT (U - U_prev) / T.
+        // this is what makes the loop PHYSICAL: at resonance the
+        // modal pressure then responds to the flow IN PHASE (the
+        // pipe's input impedance is real there -- the classic
+        // oscillation condition on Re Z), so the reed's
+        // negative-slope region is a true negative resistance that
+        // adds energy AT the resonance. injecting the raw flow (the
+        // force convention of every other excite type) leaves the
+        // resonant pressure response in QUADRATURE with the flow:
+        // the loop can only DETUNE the mode (positive feedback
+        // against the modal stiffness, shifting its frequency by
+        // the loop gain), never oscillate -- found headlessly: no
+        // d_scale sustained f1 at any loop margin, and the limit
+        // cycles that did appear sat exactly at the predicted
+        // detuned frequencies (sqrt(w0^2 - K)). the increment has
+        // a second virtue for free: a CONSTANT flow injects
+        // exactly zero -- the sealed pipe's pressurization is the
+        // DC "mode" outside the truncated bank (an initial
+        // condition, not a resonance) -- so no DC blocks are needed
+        // on either the read or the injection (both were needed
+        // with the raw-flow injection; both removed)
+        //
+        // dp = mouth - d_scale * d (kPa; d_scale calibrates the
+        // modal read into kPa -- modal~ computes it from the bank),
+        // h = 1 - dp/stiff (the static cane spring; clamped seated
+        // at 0, blown-open at 2), and the quasi-static Bernoulli
+        // characteristic U = h * sign(dp) * sqrt(2|dp|) -- U peaks
+        // at dp = stiff/3 and falls after: the negative-slope
+        // region is the negative resistance driving
+        // self-oscillation against the pipe's input impedance
+        // (Worman's clarinet). the origin is smoothed (eps =
+        // stiff/100: the raw sqrt's infinite slope at dp -> 0
+        // chatters at the sample rate). the static reed's flow is
+        // lowpassed at ~1.8 kHz before the increment (the
+        // mouthpiece cutoff -- a band-limited derivative; an
+        // unfiltered one would put the whole Nyquist band back
+        // into the loop); below the cutoff the one-pole's
+        // increment IS the derivative (i omega). the dynamic
+        // reed's own second-order dynamics are its lowpass, so it
+        // differentiates the raw flow. mouth 0 is exactly silent
+        // (pinned -- an un-blown reed is off)
+        //
+        // the state slot map: static reed -- z = the lowpass
+        // state, v = the previous lowpassed flow (the increment's
+        // other end); dynamic reed -- z = the opening (rest 1),
+        // v = its rate, w = the previous raw flow
+        // the static/dynamic split: mass <= 1e-6 kg is the STATIC
+        // reed -- the simple clarinet. the attribute is grams with a
+        // 0.001 floor (the contact objects' range), so "@ex1mass 0"
+        // arrives here as exactly 1e-6 kg and must read as static
+        const bool reed_dynamic = p.mass > 1.0e-6;
+        if (p.pressure == 0.0) {
+            // un-pressurized: the reed is off. reset the states so
+            // a later pressurization starts from rest (the dynamic
+            // reed's opening rests at 1)
+            s.z = reed_dynamic ? 1.0 : 0.0;
+            s.v = 0.0;
+            s.w = 0.0;
+            return 0.0;
+        }
+        // THE TURBULENCE SEED: from exact rest at constant pressure
+        // the system is a FIXED POINT -- the flow settles constant,
+        // the volume-acceleration increment is exactly zero, the
+        // modes stay at zero, nothing ever grows (found in Max: the
+        // reed only sounded while the pressure slider was MOVING).
+        // a real reed speaks at constant pressure because the flow
+        // at the slit is always turbulent; the dither injects that
+        // noise into dp as white noise at ~0.5% of the closing
+        // pressure (a 32-bit LCG, one multiply-add per sample). it
+        // seeds the oscillation above the speech threshold and
+        // stays far under audibility below it (the modes damp it;
+        // the faint residual hiss is physical breath noise)
+        s.noise = s.noise * 1664525u + 1013904223u;
+        const double dither =
+            (double(int32_t(s.noise >> 9) & 0xFFFF) / 32768.0 - 1.0)
+            * p.stiff * 0.005;
+        const double dp = p.pressure - d * p.d_scale + dither;   // kPa
+        double h;
+        if (!reed_dynamic) {
+            // the static reed: the cane as a spring
+            h = 1.0 - dp / std::max(p.stiff, 1e-9);
+        } else {
+            // the dynamic reed: a second-order valve with its own
+            // resonance (the squeal register). mass is kg like every
+            // other type (the attribute is grams at the boundary):
+            // 1e-5 - 5e-4 kg (0.01-0.5 g) is real cane. the spring
+            // scale: K = stiff * 1e6 N/m, so stiff = 8 (kPa) acts
+            // as an 8e6 N/m reed and that mass range lands the
+            // resonance at 0.4-3 kHz; the valve gain is K/stiff,
+            // so the static balance reproduces the cane spring
+            // exactly: h = 1 - dp/stiff. damp is N s/m in the same
+            // scale (1-50 is the useful range, ~critical at 12 for
+            // a hard reed). the RESOLUTION CAP (the contact
+            // convention: k_eff T^2/m <= 0.2, c_eff T/m <= 0.5): a
+            // heavy reed's resonance would pass Nyquist and blow up
+            // the semi-implicit integrator (the contact-object mass
+            // defaults are grams-scale, and a slot switched from a
+            // hammer to a reed inherits them). capping the SPRING
+            // -- not the mass -- preserves the static characteristic
+            // at every cap level: an over-heavy reed just responds
+            // as a slower valve instead of exploding
+            const double kg = p.mass;
+            const double K = std::min(p.stiff * 1.0e6, 0.2 * kg / (T * T));
+            const double c_eff = std::min(p.damp, 0.5 * kg / T);
+            const double spring = -K * (s.z - 1.0);
+            const double valve = -(K / std::max(p.stiff, 1e-9)) * dp;
+            s.v += (spring + valve - c_eff * s.v) / kg * T;
+            s.z += s.v * T;
+            h = s.z;
+        }
+        if (h < 0.0)
+            h = 0.0;    // seated against the mouthpiece (past the
+                        // closing pressure the seat gates the flow
+                        // entirely -- but AT it the static h is 0
+                        // and the turbulence dither flickers the
+                        // reed off its seat: the seeded loop, at its
+                        // steepest negative slope there, sustains a
+                        // loud flutter -- the beat regime, pinned)
+        if (h > 2.0)
+            h = 2.0;    // blown open at most 2x rest
+        const double eps = std::max(p.stiff * 0.01, 1e-9);
+        const double dp_mag = std::sqrt(dp * dp + eps * eps);
+        const double flow = h * (dp / dp_mag) * std::sqrt(2.0 * dp_mag);
+        double f;
+        if (!reed_dynamic) {
+            // static: lowpass (z), then the volume-acceleration =
+            // the increment of the FILTERED flow (v = its previous
+            // value)
+            s.z += 0.25 * (flow - s.z);    // fc ~ 1.8 kHz at 44.1k
+            f = (s.z - s.v) / T;
+            s.v = s.z;
+        } else {
+            // dynamic: the reed's own dynamics band-limit; inject
+            // the increment of the raw flow (w = its previous
+            // value)
+            f = (flow - s.w) / T;
+            s.w = flow;
+        }
+        if (f > p.force_limit)
+            return p.force_limit;
+        if (f < -p.force_limit)
+            return -p.force_limit;
+        return f;
     }
     }
     return 0.0;
