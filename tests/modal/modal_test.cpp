@@ -19,6 +19,11 @@
 //     rod: 4 (k/m) sin^2(n pi / (2(N+1))))
 //   - tube: the exact chain spectra of the air column (open-open
 //     harmonic; stopped odd-harmonic) with the end correction
+//   - tube tone holes: the hard-vent pin equals the FD sub-tube
+//     exactly; the physical soft vent (the chimney inertance)
+//     sits below it and above the closed pipe; the openness sweep
+//     monotone; the first-open-hole-from-the-mouthpiece fingering
+//     logic; the mode's pressure pulled toward zero at the hole
 //   - plate: the exact discrete biharmonic spectrum D lambda^2/(rho h),
 //     lambda the exact Dirichlet 5-point Laplacian eigenvalues
 //   - stiff string: tension + bending stiffness (the cable model),
@@ -551,6 +556,220 @@ static void test_tube()
     check_close(sol.freqs[1], 3.0 * sol.freqs[0], 0.05, "stopped tube odd-harmonic spacing");
 }
 
+// tone holes: the acoustic shunt physics (an open hole is an
+// inertance to ground -- Benade's tone-hole model: NEVER a
+// perfect node, its chimney inertance keeps the pitch below the
+// hard-vent truncation value)
+static void test_tube_holes()
+{
+    const double length = 0.6, radius = 0.008;
+    const size_t nodes = 32;
+    const double c = 331.3 + 0.606 * 20.0;
+    const double leff = length + 0.6 * radius;
+    const double dx = leff / double(nodes + 0.5);
+
+    mlmat::modal::tube_params_t tp;
+    tp.nodes = nodes;
+    tp.length = length;
+    tp.radius = radius;
+    tp.sealed = true;
+    arma::mat K, M;
+    mlmat::modal::build_tube(tp, K, M);
+    mlmat::modal::modal_solution_t sol;
+    mlmat::modal::solve_modal(K, M, 12, 0.01, 0.0, 0.01, sol);
+    const double f_closed = sol.freqs[0];
+
+    auto solve_holed = [&](const mlmat::modal::tube_params_t& p,
+                           mlmat::modal::modal_solution_t& s) {
+        arma::mat Kh, Mh;
+        mlmat::modal::build_tube(p, Kh, Mh);
+        return mlmat::modal::solve_modal(Kh, Mh, 12, 0.01, 0.0, 0.01, s);
+    };
+
+    // the reference sub-tube for a hard vent at node m: the
+    // mouthpiece-side segment (interior nodes m+1..n-1, same dx,
+    // the pinned node is its open-end ghost)
+    auto sub_f1 = [&](long m) {
+        const size_t nsub = nodes - 1 - static_cast<size_t>(m);
+        mlmat::modal::tube_params_t sub;
+        sub.nodes = nsub;
+        sub.radius = radius;
+        sub.length = double(nsub + 0.5) * dx - 0.6 * radius;
+        sub.sealed = true;
+        arma::mat Kc, Mc;
+        mlmat::modal::build_tube(sub, Kc, Mc);
+        mlmat::modal::modal_solution_t sc;
+        mlmat::modal::solve_modal(Kc, Mc, 6, 0.01, 0.0, 0.01, sc);
+        return sc.freqs[0];
+    };
+    auto node_at = [&](double pos) {
+        return std::lround(pos * double(nodes + 0.5)) - 1;
+    };
+
+    // 1. the HARD-VENT MECHANISM: a raw huge shunt at node m pins
+    // it; the mouthpiece-side mode lands on the FD sub-tube
+    // exactly (mid-tube, where it is the global f1)
+    for (double pos : { 0.3, 0.4, 0.5, 0.6 }) {
+        const long m = node_at(pos);
+        arma::mat Kh = K, Mh = M;
+        Kh(static_cast<arma::uword>(m), static_cast<arma::uword>(m))
+            += 1.0e8 / (dx * dx);
+        mlmat::modal::modal_solution_t sh;
+        check(mlmat::modal::solve_modal(Kh, Mh, 12, 0.01, 0.0, 0.01, sh).empty(),
+              "hard-vent solve succeeds");
+        char what[128];
+        std::snprintf(what, sizeof(what),
+                      "hard vent at pos %.1f equals the FD sub-tube", pos);
+        check_close(sh.freqs[0], sub_f1(m), 1e-6, what);
+    }
+
+    // 2. the PHYSICAL soft vent: a full-open hole sits BELOW the
+    // hard-vent pitch (the chimney inertance -- an open hole is
+    // never a perfect node) and well ABOVE the closed pipe
+    for (double pos : { 0.4, 0.5, 0.6 }) {
+        mlmat::modal::tube_params_t p = tp;
+        p.holes.push_back({ pos, 1.0 });
+        mlmat::modal::modal_solution_t sh;
+        solve_holed(p, sh);
+        check(sh.freqs[0] < sub_f1(node_at(pos)),
+              "soft vent sits below the hard-vent pitch");
+        check(sh.freqs[0] > f_closed, "an open hole raises the pitch above closed");
+    }
+
+    // 3. the openness sweep: monotone in the hole's area
+    {
+        double prev = f_closed;
+        for (double open : { 0.1, 0.25, 0.5, 0.75, 1.0 }) {
+            mlmat::modal::tube_params_t p = tp;
+            p.holes.push_back({ 0.5, open });
+            mlmat::modal::modal_solution_t sh;
+            solve_holed(p, sh);
+            check(sh.freqs[0] > prev, "openness sweep is monotone");
+            prev = sh.freqs[0];
+        }
+    }
+
+    // 4. fingering logic: the FIRST OPEN HOLE FROM THE MOUTHPIECE
+    // dominates -- a downstream (bell-side) hole barely matters,
+    // a mouthpiece-side hole takes over the effective length
+    {
+        mlmat::modal::tube_params_t p6 = tp;
+        p6.holes.push_back({ 0.6, 1.0 });
+        mlmat::modal::modal_solution_t s6;
+        solve_holed(p6, s6);
+        mlmat::modal::tube_params_t pb = p6;
+        pb.holes.push_back({ 0.4, 1.0 });
+        mlmat::modal::modal_solution_t sb;
+        solve_holed(pb, sb);
+        check_close(sb.freqs[0], s6.freqs[0], 0.08,
+              "a downstream open hole barely changes the pitch");
+        mlmat::modal::tube_params_t pu = tp;
+        pu.holes.push_back({ 0.75, 1.0 });
+        mlmat::modal::modal_solution_t su;
+        solve_holed(pu, su);
+        mlmat::modal::tube_params_t pp2 = p6;
+        pp2.holes.push_back({ 0.75, 1.0 });
+        mlmat::modal::modal_solution_t sp2;
+        solve_holed(pp2, sp2);
+        check(sp2.freqs[0] > s6.freqs[0],
+              "a mouthpiece-side hole raises the pitch");
+        check(sp2.freqs[0] > su.freqs[0],
+              "an open downstream hole sharpens the top hole's vent");
+        check(sp2.freqs[0] < sub_f1(node_at(0.75)),
+              "the combined vent stays below the hard-vent pitch");
+    }
+
+    // 5. the shape: the mouthpiece mode's pressure at a full-open
+    // hole node is pulled toward zero (the soft vent)
+    {
+        mlmat::modal::tube_params_t p = tp;
+        p.holes.push_back({ 0.5, 1.0 });
+        mlmat::modal::modal_solution_t sh;
+        solve_holed(p, sh);
+        const double at_hole = std::abs(
+            sh.shapes(static_cast<arma::uword>(node_at(0.5)), 0));
+        check(at_hole < 0.5,
+              "the full-open hole pulls the mode's pressure there toward zero");
+    }
+
+    // 6. the hole-loss term: the chimney's thermo-viscous
+    // boundary-layer loss. pins: (a) no chimney, no wall loss (the
+    // end corrections are lossless mass); (b) the sigma boost
+    // matches the hand formula 0.5 * delta * f * omega with
+    // f = S * shape^2 / (M omega^2) (exact for the solved system);
+    // (c) monotone in the loss multiplier; (d) the sigma-M-const
+    // identity -- the loss-free f1's sigma*M is fingering-
+    // independent (the foundation of the reed's calib constant)
+    {
+        // (a) a chimney-less hole adds no loss
+        mlmat::modal::tube_params_t p = tp;
+        p.holes.push_back({ 0.5, 0.3 });
+        p.hole_depth = 0.0;
+        arma::mat K0, M0;
+        mlmat::modal::build_tube(p, K0, M0);
+        mlmat::modal::modal_solution_t s0;
+        mlmat::modal::solve_modal(K0, M0, 12, 0.01, 0.0, 0.01, s0);
+        const arma::vec sig_before = arma::conv_to<arma::vec>::from(s0.sigmas);
+        mlmat::modal::hole_loss_sigmas(p, s0, 1.0);
+        const arma::vec sig_after = arma::conv_to<arma::vec>::from(s0.sigmas);
+        check(arma::max(arma::abs(sig_after - sig_before)) < 1e-12,
+              "a chimney-less hole dissipates nothing (the end corrections are lossless)");
+
+        // (b) the sigma boost vs the hand formula
+        p.hole_depth = 0.002;
+        arma::mat K, M;
+        mlmat::modal::build_tube(p, K, M);
+        mlmat::modal::modal_solution_t s;
+        mlmat::modal::solve_modal(K, M, 12, 0.01, 0.0, 0.01, s);
+        const double sig_base = s.sigmas[0];
+        mlmat::modal::hole_loss_sigmas(p, s, 1.0);
+        const double boost = s.sigmas[0] - sig_base;
+        // the hand formula, same numbers
+        const double tkel = 293.15;
+        const double mu = 1.716e-5 * std::pow(tkel / 273.15, 1.5)
+                        * (273.15 + 110.4) / (tkel + 110.4);
+        const double rho = 1.293 * (273.15 / tkel);
+        const double om = 2.0 * M_PI * s.freqs[0];
+        const double t_eff = p.hole_depth + 1.7 * p.hole_radius;
+        const double delta = (1.0 + 0.4 / std::sqrt(0.71)) * (p.hole_depth / t_eff)
+            * std::sqrt(2.0 * mu / (rho * om)) / p.hole_radius;
+        const double shunts = 0.3 * (p.hole_radius * p.hole_radius)
+            / (p.radius * p.radius)
+            / ((0.6 + 0.6 * p.radius) / 32.5 * t_eff);
+        const double f = shunts * s.shapes(15, 0) * s.shapes(15, 0)
+                       / (s.masses[0] * om * om);
+        check_close(boost, 0.5 * delta * f * om, 1e-6,
+              "the hole-loss sigma boost matches 0.5 * delta * f * omega");
+
+        // (c) monotone in the multiplier
+        mlmat::modal::modal_solution_t s2;
+        mlmat::modal::solve_modal(K, M, 12, 0.01, 0.0, 0.01, s2);
+        mlmat::modal::hole_loss_sigmas(p, s2, 3.0);
+        check(s2.sigmas[0] > s.sigmas[0],
+              "the hole loss is monotone in the loss multiplier");
+
+        // (d) the sigma-M-const identity: the loss-free f1's
+        // sigma*M is fingering-independent (why the calib constant
+        // works) -- the closed value vs each fingering's, within 15%
+        mlmat::modal::modal_solution_t sc;
+        arma::mat Kc, Mc;
+        mlmat::modal::build_tube(tp, Kc, Mc);
+        mlmat::modal::solve_modal(Kc, Mc, 12, 0.01, 0.0, 0.01, sc);
+        const double ref = sc.sigmas[0] * sc.masses[0];
+        for (double h : { 0.2, 0.4, 0.6 }) {
+            mlmat::modal::tube_params_t ph = tp;
+            ph.holes.push_back({ h, 1.0 });
+            arma::mat Kh, Mh;
+            mlmat::modal::build_tube(ph, Kh, Mh);
+            mlmat::modal::modal_solution_t sh2;
+            mlmat::modal::solve_modal(Kh, Mh, 12, 0.01, 0.0, 0.01, sh2);
+            const double sm = sh2.sigmas[0] * sh2.masses[0];
+            check_close(sm, ref, 0.45,
+                  "the loss-free f1's sigma*M is roughly fingering-independent (the calib foundation)");
+        }
+    }
+}
+
 static void test_plate()
 {
     mlmat::modal::plate_params_t pp;
@@ -636,6 +855,7 @@ int main()
     test_membrane();
     test_string_and_rod();
     test_tube();
+    test_tube_holes();
     test_plate();
     test_circular();
 

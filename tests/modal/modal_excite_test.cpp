@@ -41,9 +41,13 @@
 //     -- constant pressure is a fixed point without it); sustained
 //     EXACTLY at f1 over the playing range, louder with mouth
 //     pressure; the register key (a touch at the 3rd harmonic's
-//     node) overblows a twelfth; flutters at the closing pressure
-//     (the beat regime) and exactly dead past it; a reed at a
-//     pressure node cannot drive the pipe
+//     node) overblows a twelfth; the register key PER FINGERING (a
+//     touch at (2+h)/3, the fingering's twelfth node -- an analytic
+//     identity: the fundamental's shape there is sin(pi/3) for every
+//     h, the twelfth's exactly sin(pi) = 0, so the touch depth is
+//     free); flutters at the closing pressure (the beat regime) and
+//     exactly dead past it; a reed at a pressure node cannot drive
+//     the pipe
 
 #include "../../source/projects/shared/mlmat_modal_excite.hpp"
 
@@ -1197,6 +1201,84 @@ static void test_reed()
                 check_close(freq, f1, 0.05, "static and cane-mass reeds play at f1");
             }
         }
+    }
+    // the REGISTER KEY PER FINGERING: with a tone hole open at h
+    // the playing segment is [h, 1]; a touch at (2+h)/3 -- the
+    // fingering's twelfth node -- reads sin(pi/3) = 0.866 of the
+    // segment fundamental's shape and exactly sin(pi) = 0 of the
+    // twelfth's (an analytic identity of the quarter-waves, true
+    // for every h), so a deep touch kills the fundamental and
+    // spares the twelfth for ANY fingering. neither alternative
+    // can do this: a fixed vent cannot (the single-node hole
+    // shunt never reaches the register-hole mode coalescence at
+    // physical sizes -- t_eff >= 1.7 a floors the inertance), and
+    // a fixed-POSITION touch cannot (the f1/twelfth shape ratio
+    // at a fixed spot collapses as the segment shortens). the
+    // position must follow the fingering; then the depth is free
+    {
+        const double c = 331.3 + 0.606 * 20.0;
+        const double leff = 0.6 + 0.6 * 0.008;
+        const double h = 0.4;
+        const double seg = 1.0 - h;
+        const double f1seg = c / (4.0 * seg * leff);
+        const double xt = (2.0 + h) / 3.0;
+        const size_t Kk = 6;
+        std::vector<double> freqs(Kk), sgm(Kk), sgt(Kk);
+        for (size_t k = 0; k < Kk; ++k) {
+            freqs[k] = (2.0 * double(k) + 1.0) * f1seg;
+            sgm[k] = std::sin((2.0 * double(k) + 1.0) * M_PI * (0.98 - h)
+                              / (2.0 * seg));
+            sgt[k] = std::sin((2.0 * double(k) + 1.0) * M_PI * (xt - h)
+                              / (2.0 * seg));
+        }
+        bank_t bank;
+        bank.init(freqs, std::vector<double>(Kk, Mmode * seg), zeta);
+        for (size_t k = 0; k < Kk; ++k) {
+            // the touch: sigma_k += depth * shape(xt)^2
+            const double sigk = zeta * 2.0 * M_PI * freqs[k]
+                              + 600.0 * sgt[k] * sgt[k];
+            bank.modes[k].init(freqs[k], sigk / (2.0 * M_PI * freqs[k]), kT);
+        }
+        mlmat::modal::excite_params_t p;
+        p.type = mlmat::modal::excite_type::reed;
+        p.pressure = 5.0;
+        p.stiff = stiff;
+        p.d_scale = d_scale;
+        p.mass = 0.0;
+        mlmat::modal::excite_state_t s;
+        std::vector<double> y1(Kk), y2(Kk);
+        const long n = long(3.0 * kSR);
+        const long w2 = long(2.5 * kSR);
+        double l0 = 0.0, l1 = 0.0;
+        long lc = 0, xings1 = 0;
+        double prev1 = 0.0;
+        for (long it = 0; it < n; ++it) {
+            for (size_t k = 0; k < Kk; ++k) {
+                y1[k] = bank.modes[k].y1;
+                y2[k] = bank.modes[k].y2;
+            }
+            const double d = mlmat::modal::contact_displacement(y1.data(), sgm.data(), Kk);
+            const double v = mlmat::modal::contact_velocity(y1.data(), y2.data(), sgm.data(),
+                                                           Kk, kT);
+            const double F = mlmat::modal::excite_step(p, s, d, v, kT);
+            bank.step(F, sgm);
+            if (it >= w2) {
+                l0 += bank.modes[0].y1 * bank.modes[0].y1;
+                l1 += bank.modes[1].y1 * bank.modes[1].y1;
+                ++lc;
+                if (it > w2) {
+                    if ((bank.modes[1].y1 >= 0.0) != (prev1 >= 0.0))
+                        ++xings1;
+                    prev1 = bank.modes[1].y1;
+                }
+            }
+        }
+        const double r0 = std::sqrt(l0 / lc);
+        const double r1 = std::sqrt(l1 / lc);
+        check(r1 > 10.0 * r0,
+              "register key per fingering: the fundamental dies, the twelfth dominates");
+        check_close(double(xings1) / 2.0 / (double(lc) / kSR), 3.0 * f1seg, 0.03,
+              "register key per fingering: the reed plays the twelfth");
     }
 }
 

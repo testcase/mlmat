@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mlmat {
@@ -266,6 +267,26 @@ struct tube_params_t {
     double radius = 0.01;        ///< m, inner radius (end correction)
     double temperature = 20.0;  ///< degrees Celsius (c = 331.3 + 0.606 T)
     bool sealed = false;        ///< one end closed: odd harmonics only
+    /// tone holes: (position, openness) pairs, position 0-1 in the
+    /// same space as everything else (0 = the open end, 1 = the
+    /// sealed/mouthpiece end), openness 0 (closed, no effect) to 1
+    /// (the full hole area). a hole is an acoustic shunt to
+    /// atmosphere at its grid node -- below its own resonance an
+    /// INERTANCE to ground (the standard tone-hole model: p = L_h
+    /// U' through the chimney), which in the pressure formulation
+    /// adds a grounded spring K(i,i) += open * (a_h^2/r^2) /
+    /// (dx * t_eff), t_eff = hole_depth + 1.7 * hole_radius (the
+    /// chimney plus both end corrections). the density cancels --
+    /// the shunt is pure geometry. a hard vent (shunt >> 2/dx^2)
+    /// pins the node: the pipe effectively ends at the hole (one
+    /// fully open hole at x_h puts the fundamental near c/(4 x_h),
+    /// a stopped pipe of length x_h); realistic hole sizes give a
+    /// soft vent -- the pitch sits below the hard-vent value, and
+    /// holes past the first open one shade it further (the
+    /// cross-fingering of real woodwinds)
+    std::vector<std::pair<double, double>> holes;
+    double hole_radius = 0.003;   ///< m, the tone holes' radius
+    double hole_depth = 0.002;    ///< m, the tone holes' chimney depth
 };
 
 /// parameters of a simply-supported rectangular plate (Kirchhoff)
@@ -286,15 +307,126 @@ struct plate_params_t {
 /// exact discrete spectra: open-open omega_n^2 = c^2 4 sin^2(n pi /
 /// (2(N+1)))/dx^2 (harmonic), stopped omega_n^2 = c^2 4 sin^2((2n-1)
 /// pi / (2(2N+1)))/dx^2 (odd harmonics only).
+/// the tone holes' node mapping: (grid node, shunt stiffness) per
+/// hole with open > 0 -- shared by build_tube's shunt application
+/// and hole_loss_sigmas, so the two can never diverge. the shunt
+/// is the hole's inertance turned inside out (see tube_params_t):
+/// open * (a_h^2/r^2) / (dx * t_eff)
+inline std::vector<std::pair<arma::uword, double>> tube_hole_shunts(
+    const tube_params_t& p)
+{
+    std::vector<std::pair<arma::uword, double>> out;
+    if (p.holes.empty() || p.hole_radius <= 0.0 || p.radius <= 0.0)
+        return out;
+    const size_t n = p.nodes;
+    const double leff = p.length + 0.6 * p.radius * (p.sealed ? 1.0 : 2.0);
+    const double dx = p.sealed ? leff / double(n + 0.5) : leff / double(n + 1);
+    const double t_eff = std::max(p.hole_depth + 1.7 * p.hole_radius, 1e-9);
+    const double area_ratio =
+        (p.hole_radius * p.hole_radius) / (p.radius * p.radius);
+    const double denom = dx * t_eff;
+    const double span = p.sealed ? double(n + 0.5) : double(n + 1);
+    for (const auto& hole : p.holes) {
+        double open = std::min(hole.second, 1.0);
+        if (open <= 0.0)
+            continue;
+        long i = std::lround(hole.first * span) - 1;
+        if (i < 0)
+            i = 0;
+        if (i >= long(n))
+            i = long(n) - 1;
+        out.push_back({ static_cast<arma::uword>(i),
+                        open * area_ratio / denom });
+    }
+    return out;
+}
+
+/// the tone holes' DISSIPATION: an open hole's acoustic impedance
+/// is Z_h = R_h + i omega L_h -- the inertance L_h is the shunt
+/// build_tube adds; the resistance R_h is the chimney's
+/// thermo-viscous boundary-layer loss, and it is a FIRST-ORDER
+/// term (Benade: the open-hole lattice dominates a woodwind's
+/// low-register damping). the loss angle delta = R/(omega L)
+/// = (1 + (gamma-1)/sqrt(Pr)) * sqrt(2 mu/(rho omega)) / a_h --
+/// the oscillatory wall shear tau = sqrt(mu rho omega / 2) * u,
+/// through the same t_eff as the inertance (the wall and entry
+/// losses trade against the end corrections; the multiplier
+/// covers the rest). for air at 20 C, a 3 mm chimney and 142 Hz
+/// it is ~9 percent, scaling as 1/(a sqrt(f)).
+///
+/// the modal consequence is EXACT for the solved system: the
+/// fraction of mode k's strain energy stored in hole i's shunt is
+///   f_ki = S_i * shape_k(x_i)^2 / (M_k omega_k^2)
+/// (the solved modes carry the big perturbation; no first-order
+/// approximation), and a damped spring with loss angle delta
+/// contributes
+///   sigma_k += 0.5 * delta_i(omega_k) * f_ki * omega_k.
+///
+/// the geometry is self-consistent: an open TONE hole sits near
+/// the fundamental's pressure node (f ~ small -- fingerings keep
+/// their fundamentals) while damping the higher modes that have
+/// antinodes there (the open-hole-lattice cutoff of real
+/// woodwinds); a REGISTER-position hole sits at the fundamental's
+/// antinode and the twelfth's node -- its loss kills the
+/// fundamental and spares the twelfth, the register key emerging
+/// from the solve itself. loss_scale multiplies the
+/// boundary-layer estimate (1 = clean machined holes; raise it
+/// for dirty/leaky ones)
+inline void hole_loss_sigmas(const tube_params_t& p, modal_solution_t& sol,
+                             double loss_scale = 1.0)
+{
+    const auto shunts = tube_hole_shunts(p);
+    if (shunts.empty() || loss_scale <= 0.0)
+        return;
+    // air at the tube's temperature (the same convention as
+    // c = 331.3 + 0.606 T): dynamic viscosity by Sutherland's law,
+    // density by the ideal gas at 1 atm
+    const double tkel = p.temperature + 273.15;
+    const double mu = 1.716e-5 * std::pow(tkel / 273.15, 1.5)
+                    * (273.15 + 110.4) / (tkel + 110.4);
+    const double rho = 1.293 * (273.15 / tkel);
+    const double thermal = 1.0 + (1.4 - 1.0) / std::sqrt(0.71);
+    // the dissipation lives on the chimney's PHYSICAL walls
+    // (t_wall = hole_depth); the inertance carries the end
+    // corrections (t_eff) -- they are lossless mass, so the loss
+    // angle scales by t_wall/t_eff (~0.28 for the default hole).
+    // the entry/exit and vortex losses of real holes sit beyond
+    // the linear model -- loss_scale covers them
+    const double t_eff = std::max(p.hole_depth + 1.7 * p.hole_radius, 1e-9);
+    const double wall_frac = p.hole_depth <= 0.0
+        ? 0.0
+        : std::min(1.0, p.hole_depth / t_eff);
+    for (size_t k = 0; k < sol.freqs.size(); ++k) {
+        if (sol.freqs[k] <= 0.0 || k >= sol.masses.size() || k >= sol.sigmas.size()
+            || sol.masses[k] <= 0.0)
+            continue;
+        const double om = 2.0 * M_PI * sol.freqs[k];
+        const double delta = loss_scale * thermal * wall_frac
+            * std::sqrt(2.0 * mu / (rho * om)) / p.hole_radius;
+        for (const auto& sh : shunts) {
+            const double sg = sol.shapes(sh.first, k);
+            const double f = sh.second * sg * sg / (sol.masses[k] * om * om);
+            if (f > 0.0 && f < 10.0)
+                sol.sigmas[k] += 0.5 * delta * f * om;
+        }
+    }
+}
+
+/// assemble the air column of a tube (pressure formulation: an open
+/// end is a pressure node, a sealed end reflects). the effective
+/// length includes the open-end correction (+0.6 r per open end).
+/// exact discrete spectra: open-open omega_n^2 = c^2 4 sin^2(n pi /
+/// (2(N+1)))/dx^2 (harmonic), stopped omega_n^2 = c^2 4 sin^2((2n-1)
+/// pi / (2(2N+1)))/dx^2 (odd harmonics only).
 inline void build_tube(const tube_params_t& p, arma::mat& K, arma::mat& M)
 {
     const size_t n = p.nodes;
     const double c = 331.3 + 0.606 * p.temperature;
-    const double leff = p.length + 0.6 * p.radius * (p.sealed ? 1.0 : 2.0);
-    const double dx = p.sealed ? leff / double(n + 0.5) : leff / double(n + 1);
 
     K = arma::zeros<arma::mat>(n, n);
     M = arma::zeros<arma::mat>(n, n);
+    const double leff = p.length + 0.6 * p.radius * (p.sealed ? 1.0 : 2.0);
+    const double dx = p.sealed ? leff / double(n + 0.5) : leff / double(n + 1);
     const double kk = 1.0 / (dx * dx);
     for (size_t i = 0; i < n; ++i) {
         // the sealed end's node carries a Neumann ghost (half the
@@ -306,6 +438,11 @@ inline void build_tube(const tube_params_t& p, arma::mat& K, arma::mat& M)
             K(i - 1, i) -= kk;
         }
     }
+
+    // the tone holes: grounded springs at their nodes (the shared
+    // mapping -- hole_loss_sigmas reads the same shunts)
+    for (const auto& sh : tube_hole_shunts(p))
+        K(sh.first, sh.first) += sh.second;
 }
 
 /// assemble the simply-supported rectangular plate (Kirchhoff). for

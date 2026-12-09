@@ -139,7 +139,7 @@ public:
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal_decompose, mlmat.oscbank~, resonator~, oscbank~" };
-    MIN_DISCUSSION  {"Feed the left (signal) inlet an excitation force: each mode is driven proportionally to the mode shape at <at>strikepos</at>. The pluck message (pluck position amplitude [tilt]) releases a static displacement at that position: amp is the fundamental's displacement and higher modes start (f1/fk)^tilt down. tilt 2.0 (the default) is the interior-displacement release (the physical 1/n^2 spectrum, soft and fingertip-dark); 1.0 is the bridge-transduction balance real string instruments have (their body is driven by the shape slope at the bridge, one power brighter); 0.0 is flat. The strike message injects velocity (a hammer blow) whose modal content is flat in frequency. The output is the sum of the ringing modes weighted by the mode shapes at <at>pickpos</at>. The modes themselves come as matrices from mlmat.modal_decompose: connect its parameter and shape outlets directly to this object's two matrix inlets -- either matrix into either inlet, routing is by content (a 2-plane 2d matrix is the parameters; a 1-plane 2d matrix is a 1D shape scan; a 1-plane 3d matrix is a 2D node grid). Membrane and plate shapes are the full 2D node grid, so every mode is strikeable anywhere on the surface: the strike, pick and touch positions are 1 or 2 values -- along the length for 1D structures, (x, y) points on membrane and plate (one value sets x and keeps y, two values set both). Damping lives in the parameter matrix (plane 1), so damping changes mean re-solving or editing the matrix. A live touch (<at>touchpos</at>, <at>touchdepth</at>) emulates a finger resting on the structure: each mode's decay rate gains touchdepth times its squared shape value there, so modes with an antinode at the touch are choked and modes with a node keep ringing -- a harmonic touch. <at>transpose</at> retunes the whole bank uniformly, what a tension change does, applied to the ringing sound. Modes whose shape amplitude at the strike position is (near) zero are skipped from synthesis, and decayed modes fall out of the active list: cost tracks the actual ring. The parameter matrix carries the modal masses on plane 2 (mlmat.modal_decompose publishes them), which anchor the physical objects: <at>ex1type</at> places a contact object on the structure -- bounce (a free mass resting on it, rattling under gravity), hammer (fired by the strike message, amplitude as velocity in m/s, with felt stiffness <at>ex1stiff</at> in N/mm and losses <at>ex1damp</at>), gravstrike (a hammer that falls back after the blow), disturb / disturb2 (fixed barriers at <at>ex1dist</at> mm off the rest plane -- a buzz, one- or two-sided), bow (friction-coupled, <at>ex1speed</at> m/s and <at>ex1pressure</at> N; the self-oscillation lives near slip speed, so bow speed around 0.02 to 0.1 works) and reed (a pressure-controlled valve for the tube, the clarinet family: mouth pressure <at>ex1pressure</at> kPa against the reed's closing pressure <at>ex1stiff</at> kPa, at <at>ex1pos</at> near 1 -- the sealed end, where the pressure antinode and the mouthpiece are; it is silent below a threshold near a third of the closing pressure except for a faint breath noise, and plays the tube's own resonances over the playing range. Past the closing pressure an established tone keeps flapping -- the reed seated part-cycle, the beat regime -- until the mouth pressure exceeds the closing pressure plus the tone's own swing, so the quieter registers choke sooner; a fresh attack from rest past it is silent). The object couples through the mode shapes at <at>ex1pos</at> averaged over a spatial window <at>ex1width</at> (a felt face, a fingertip: modes shorter than the window are suppressed). FOUR contact objects exist, each with its own attribute family -- ex1type through ex4pressure, identical in form; unused ones are off and cost nothing. With a 2-plane parameter matrix (no mass plane) the objects still run but the physical units are nominal. A second pickup (instantiate mlmat.modal~ 2 or more) reads the same resonators at <at>pickpos2</at> from the second signal outlet -- two pickup positions make the clavinet-style phase comb, and each pickup has a window (<at>pickwidth</at>, <at>pick2width</at>) like a wide pickup face. The Mass object (<at>masspos</at>, <at>mass</at> in grams, <at>masswidth</at>) is the touch's frequency-domain twin: a mass loading the structure detunes each mode by its squared shape value there, so antinode modes sag flat while node modes stay put -- inharmonic, and a rich sound when masspos is modulated along the ringing structure. An optional integer argument at instantiation sets the number of pickup outputs (minimum 1, the default): mlmat.modal~ 4 makes four. The count is fixed at instantiation (Max cannot add outlets later, and @attribute values arrive after construction -- too late to create them). Pickups are configured by index with the pickup message: pickup 3 pos 0.7 0.5 places it, pickup 3 width 0.05 sets its window (pickpos and pickpos2 are aliases for pickups 1 and 2). Contact objects are configured by index too, with the ex message: ex 2 type bow, ex 2 pos 0.7 0.5, ex 2 speed 0.05, ex 2 fire 0.5 -- every ex parameter routes through that object's ex-numbered attributes (ex 2 speed 0.05 is @ex2speed), so the message and the attributes are two spellings of one state, and fire is the only message-only parameter (an event, not state)."};
+    MIN_DISCUSSION  {"Feed the left (signal) inlet an excitation force: each mode is driven proportionally to the mode shape at <at>strikepos</at>. The pluck message (pluck position amplitude [tilt]) releases a static displacement at that position: amp is the fundamental's displacement and higher modes start (f1/fk)^tilt down. tilt 2.0 (the default) is the interior-displacement release (the physical 1/n^2 spectrum, soft and fingertip-dark); 1.0 is the bridge-transduction balance real string instruments have (their body is driven by the shape slope at the bridge, one power brighter); 0.0 is flat. The strike message injects velocity (a hammer blow) whose modal content is flat in frequency. The output is the sum of the ringing modes weighted by the mode shapes at <at>pickpos</at>. The modes themselves come as matrices from mlmat.modal_decompose: connect its parameter and shape outlets directly to this object's two matrix inlets -- either matrix into either inlet, routing is by content (a 2-, 3- or 4-plane 2d matrix is the parameters; a 1-plane 2d matrix is a 1D shape scan; a 1-plane 3d matrix is a 2D node grid). Membrane and plate shapes are the full 2D node grid, so every mode is strikeable anywhere on the surface: the strike, pick and touch positions are 1 or 2 values -- along the length for 1D structures, (x, y) points on membrane and plate (one value sets x and keeps y, two values set both). Damping lives in the parameter matrix (plane 1), so damping changes mean re-solving or editing the matrix. A live touch (<at>touchpos</at>, <at>touchdepth</at>) emulates a finger resting on the structure: each mode's decay rate gains touchdepth times its squared shape value there, so modes with an antinode at the touch are choked and modes with a node keep ringing -- a harmonic touch. <at>transpose</at> retunes the whole bank uniformly, what a tension change does, applied to the ringing sound. Modes whose shape amplitude at the strike position is (near) zero are skipped from synthesis, and decayed modes fall out of the active list: cost tracks the actual ring. The parameter matrix carries the modal masses on plane 2 (mlmat.modal_decompose publishes them), which anchor the physical objects, and the tone-hole dissipation on plane 3 (plane 1 holds the total decay), from which the reed derives its calibration constant -- the loss-free fundamental's impedance, the instrument constant that keeps the reed's loop gain physical across fingerings: <at>ex1type</at> places a contact object on the structure -- bounce (a free mass resting on it, rattling under gravity), hammer (fired by the strike message, amplitude as velocity in m/s, with felt stiffness <at>ex1stiff</at> in N/mm and losses <at>ex1damp</at>), gravstrike (a hammer that falls back after the blow), disturb / disturb2 (fixed barriers at <at>ex1dist</at> mm off the rest plane -- a buzz, one- or two-sided), bow (friction-coupled, <at>ex1speed</at> m/s and <at>ex1pressure</at> N; the self-oscillation lives near slip speed, so bow speed around 0.02 to 0.1 works) and reed (a pressure-controlled valve for the tube, the clarinet family: mouth pressure <at>ex1pressure</at> kPa against the reed's closing pressure <at>ex1stiff</at> kPa, at <at>ex1pos</at> near 1 -- the sealed end, where the pressure antinode and the mouthpiece are; it is silent below a threshold near a third of the closing pressure except for a faint breath noise, and plays the tube's own resonances over the playing range. Past the closing pressure an established tone keeps flapping -- the reed seated part-cycle, the beat regime -- until the mouth pressure exceeds the closing pressure plus the tone's own swing, so the quieter registers choke sooner; a fresh attack from rest past it is silent). The object couples through the mode shapes at <at>ex1pos</at> averaged over a spatial window <at>ex1width</at> (a felt face, a fingertip: modes shorter than the window are suppressed). FOUR contact objects exist, each with its own attribute family -- ex1type through ex4pressure, identical in form; unused ones are off and cost nothing. With a 2-plane parameter matrix (no mass plane) the objects still run but the physical units are nominal. A second pickup (instantiate mlmat.modal~ 2 or more) reads the same resonators at <at>pickpos2</at> from the second signal outlet -- two pickup positions make the clavinet-style phase comb, and each pickup has a window (<at>pickwidth</at>, <at>pick2width</at>) like a wide pickup face. The Mass object (<at>masspos</at>, <at>mass</at> in grams, <at>masswidth</at>) is the touch's frequency-domain twin: a mass loading the structure detunes each mode by its squared shape value there, so antinode modes sag flat while node modes stay put -- inharmonic, and a rich sound when masspos is modulated along the ringing structure. An optional integer argument at instantiation sets the number of pickup outputs (minimum 1, the default): mlmat.modal~ 4 makes four. The count is fixed at instantiation (Max cannot add outlets later, and @attribute values arrive after construction -- too late to create them). Pickups are configured by index with the pickup message: pickup 3 pos 0.7 0.5 places it, pickup 3 width 0.05 sets its window (pickpos and pickpos2 are aliases for pickups 1 and 2). Contact objects are configured by index too, with the ex message: ex 2 type bow, ex 2 pos 0.7 0.5, ex 2 speed 0.05, ex 2 fire 0.5 -- every ex parameter routes through that object's ex-numbered attributes (ex 2 speed 0.05 is @ex2speed), so the message and the attributes are two spellings of one state, and fire is the only message-only parameter (an event, not state)."};
 
     // --- the pickup state. DECLARED HERE, BEFORE THE ATTRIBUTES:
     // min runs each attribute's DEFAULT through its setter at
@@ -510,6 +510,22 @@ public:
         }
     };
 
+    // the reed's calibration constant, DERIVED from the parameter
+    // matrix's plane 3 (the tone-hole dissipation separation,
+    // mlmat.modal_decompose's 4-plane tube output): the loss-free
+    // fundamental's impedance 1/(2 (sigma_0 - loss_0) M_0). the
+    // reed's d_scale uses THIS as its reference -- the instrument
+    // constant (the sigma-M product is roughly fingering-
+    // independent, within ~40%) -- so each mode's loop gain keeps
+    // its physical size relative to the fundamental, and damping
+    // (a touch, a register hole's losses) actually moves modes
+    // below threshold. recalibrating against each bank's hottest
+    // mode instead would renormalize the inter-mode gain
+    // differences away, and no damping-based register mechanism
+    // could push the fundamental below the next mode (the
+    // register-key saga's root cause)
+    double m_reed_calib = 0.0;
+
     message<> maxclass_setup { this, "maxclass_setup",
         MIN_FUNCTION {
             // plain objects never register a jit class (min's wrapper
@@ -865,33 +881,31 @@ public:
                         // the REED's pressure calibration (d_scale):
                         // with the volume-acceleration injection
                         // (the flow enters the modes as its per-sample
-                        // increment -- see the reed case), the bank's
-                        // intrinsic peak impedance at an ANTINODE is
-                        // G = max_k 1 / (2 sigma_k M_k): the resonant
-                        // pressure response to a unit flow there,
-                        // real-valued (the increment cancels the
-                        // quadrature a raw-force injection leaves).
-                        // published shapes are max-abs normalized, so
-                        // G is a bank property -- position-INDEPENDENT,
-                        // and the reed's loop margin at its position
-                        // comes out as L * sg^2: a reed at a pressure
-                        // node cannot drive the pipe (physical), a
-                        // reed at the mouthpiece antinode plays at
-                        // full margin. the reed's flow slope at
-                        // mid-playing (dp = stiff/2) is
-                        // 0.5/sqrt(stiff) per kPa, so
-                        // d_scale = 2 L sqrt(stiff) / G sets the loop
-                        // margin L. L = 5: the speech threshold lands
-                        // at ~0.375 stiff (a real clarinet speaks
-                        // around 0.4 of its beat pressure), the
+                        // increment -- see the reed case), the loop
+                        // gain at the reference impedance G is
+                        // slope * d_scale * G, so d_scale =
+                        // 2 L sqrt(stiff) / G sets the loop margin L
+                        // at the reference. THE REFERENCE: the
+                        // decompose's calib constant when present
+                        // (the calib message: the loss-free f1's
+                        // impedance -- the instrument constant; the
+                        // sigma-M product is fingering-independent),
+                        // otherwise this bank's intrinsic peak
+                        // impedance at an antinode (the uncalibrated
+                        // fallback; published shapes are max-abs
+                        // normalized, so it is position-independent
+                        // and the reed's margin at its position is
+                        // L * sg^2). the per-flip recalibration trap:
+                        // a per-bank reference renormalizes the
+                        // inter-mode gain differences away -- no
+                        // damping-based register mechanism can push
+                        // the fundamental below the next mode when
+                        // the calibration chases whichever mode is
+                        // hottest (found across the whole
+                        // register-key saga). L = 5: the speech
+                        // threshold lands at ~0.375 stiff, the
                         // playing frequency sits exactly on the
-                        // resonant mode (the in-phase coupling does
-                        // not detune), and the read is physically
-                        // sized (~the mouth pressure). smaller L
-                        // speaks later (L=1 marginal at stiff/2);
-                        // much larger goes read-dominated (the mouth
-                        // pressure stops mattering) -- found by
-                        // headless sweep
+                        // resonant mode, the read physically sized
                         double gpeak = 0.0;
                         for (size_t k = 0; k < D.n_modes; ++k) {
                             if (!m_mode_active[k])
@@ -901,6 +915,8 @@ public:
                             if (mk > 0.0 && sk > 0.0)
                                 gpeak = std::max(gpeak, 1.0 / (2.0 * sk * mk));
                         }
+                        if (m_reed_calib > 0.0)
+                            gpeak = m_reed_calib;   // the instrument constant
                         // the mirror's stiff carries the TYPE's SI
                         // semantics (the type-aware boundary
                         // conversion): kPa closing pressure for the
@@ -1307,12 +1323,12 @@ private:
             return err;
         if (info.dimcount == 3 && info.planecount == 1)
             return load_shapes_matrix_2d(name, info, data);
-        if ((info.planecount == 2 || info.planecount == 3) && info.dimcount == 2)
+        if (info.planecount >= 2 && info.planecount <= 4 && info.dimcount == 2)
             return load_modal_matrix(name, info, data);
         if (info.planecount == 1 && info.dimcount == 2)
             return load_shapes_matrix(name, info, data);
         return "matrix " + std::string(name->s_name)
-             + " must be 2- or 3-plane 2d (the modal parameters), 1-plane 2d (a 1D shape scan)"
+             + " must be 2- to 4-plane 2d (the modal parameters), 1-plane 2d (a 1D shape scan)"
                " or 1-plane 3d (a 2D node grid).";
     }
 
@@ -1327,8 +1343,18 @@ private:
         const bool is64 = (info.type == max::_jit_sym_float64);
         // plane 2 carries the modal masses (kg, published-shape
         // convention -- mlmat.modal_decompose's current output); a
-        // 2-plane matrix is legacy and runs with nominal masses
+        // 2-plane matrix is legacy and runs with nominal masses.
+        // plane 3 (a 4-plane matrix, mlmat.modal_decompose's tone-
+        // hole output) carries each mode's TONE-HOLE DISSIPATION
+        // CONTRIBUTION -- plane 1 holds the total decay, so
+        // plane 1 minus plane 3 is the structure's own (Rayleigh)
+        // damping. the REED's calibration derives from it:
+        // the loss-free fundamental's impedance
+        // 1/(2 (sigma_0 - loss_0) M_0), the instrument constant
+        // (roughly fingering-independent) that anchors the reed's
+        // physical loop gain -- see the d_scale computation
         const bool has_mass = info.planecount >= 3;
+        const bool has_loss = info.planecount >= 4;
 
         auto nd = std::make_shared<ModalData>();
         nd->n_modes = n;
@@ -1352,6 +1378,21 @@ private:
                 return "modal matrix contains a non-positive frequency.";
             if (!(nd->masses[i] > 0.0))
                 nd->masses[i] = 1.0;   // a massless mode cannot be force-driven
+        }
+        // the reed's calibration from the loss separation (the 4-
+        // plane tube output): the loss-free fundamental's impedance,
+        // derived -- no dumpout wiring, no calib message. a 3-plane
+        // matrix leaves any previously derived constant in place;
+        // the first 4-plane matrix sets it
+        if (has_loss && n > 0) {
+            const max::uchar* cell = data;   // mode 0
+            const double loss0 = is64
+                ? reinterpret_cast<const double*>(cell)[3]
+                : static_cast<double>(reinterpret_cast<const float*>(cell)[3]);
+            const double s0 = nd->freqs.empty() ? 0.0
+                : nd->sigmas[0] - loss0;
+            if (nd->freqs[0] > 0.0 && s0 > 0.0 && nd->masses[0] > 0.0)
+                m_reed_calib = 1.0 / (2.0 * s0 * nd->masses[0]);
         }
         // keep the shapes from the active snapshot (complete only when
         // both halves agree on the mode count)
