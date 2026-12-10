@@ -39,3 +39,23 @@ set_property(TARGET mlmat_modal_excite_test PROPERTY CXX_STANDARD 17)
 set_property(TARGET mlmat_modal_excite_test PROPERTY CXX_STANDARD_REQUIRED ON)
 
 add_test(NAME mlmat.modal.excite COMMAND mlmat_modal_excite_test)
+
+# The modal-fit estimation tests: pure C++, grades the
+# decaying-sinusoid identification (the ln-amplitude slope over
+# the ring-down) against synthetic partials with known answers --
+# recovery of frequency and decay rate, the gate rejections
+# (lifetime, frequency wander, growth), merge and trim behavior,
+# dropout spanning, and mode-index ordering.
+add_executable(mlmat_modal_fit_test
+    modal_fit_test.cpp
+)
+
+target_link_libraries(mlmat_modal_fit_test PRIVATE mlmat::deps)
+
+target_compile_definitions(mlmat_modal_fit_test PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:_USE_MATH_DEFINES>)
+
+set_property(TARGET mlmat_modal_fit_test PROPERTY CXX_STANDARD 17)
+set_property(TARGET mlmat_modal_fit_test PROPERTY CXX_STANDARD_REQUIRED ON)
+
+add_test(NAME mlmat.modal.fit COMMAND mlmat_modal_fit_test)
