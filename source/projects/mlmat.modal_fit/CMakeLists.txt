@@ -24,9 +24,11 @@ include_directories(
 	"../shared"
 )
 
-# a pure matrix operator on the spectral stack's output: no
-# mlpack/armadillo dependencies, no FFT -- the fit core is
-# standard library only
+target_link_libraries(${PROJECT_NAME} PRIVATE mlmat::deps)
+
+# the fit core is standard library only, but the v2 structure
+# match's final solve rides the shared physics (armadillo + BLAS
+# via the central deps target, like the decompose)
 
 #############################################################
 # REFERENCE PAGE GENERATOR
@@ -62,7 +64,7 @@ target_include_directories(${PROJECT_NAME}_docgen PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/docgen"
     "${CMAKE_CURRENT_SOURCE_DIR}/../shared"
 )
-target_link_libraries(${PROJECT_NAME}_docgen PRIVATE mock_kernel)
+target_link_libraries(${PROJECT_NAME}_docgen PRIVATE mock_kernel mlmat::deps)
 target_compile_definitions(${PROJECT_NAME}_docgen PRIVATE MIN_TEST)
 set_property(TARGET ${PROJECT_NAME}_docgen PROPERTY CXX_STANDARD 17)
 set_property(TARGET ${PROJECT_NAME}_docgen PROPERTY CXX_STANDARD_REQUIRED ON)

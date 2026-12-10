@@ -40,7 +40,14 @@
 #endif
 #include "../shared/mlmat_jit_symbols.hpp"
 #include "../shared/mlmat_modal_fit.hpp"
+// the v2 structure match: the family fit is pure (the shared fit
+// header); the final SOLVE rides the package's own physics
+// (armadillo-backed, same as the decompose -- the emitted model
+// and a dumpfit-derived decompose reproduce each other exactly)
+#include "../shared/mlmat_modal_physics.hpp"
 
+#include <armadillo>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -55,6 +62,15 @@ using namespace c74::min;
 max::t_jit_err mlmat_modal_fit_matrix_calc(max::t_object* x, max::t_object* inputs, max::t_object* outputs);
 void mlmat_modal_fit_assist(void* x, void* b, long io, long index, char* s);
 
+// the max wrapper from the jit object (the "maxwrapper" obex
+// key, max.jit.mop.h -- the same helper the decompose carries)
+static max::t_object* maxob_from_jitob(max::t_object* job)
+{
+    max::t_object* mwrap = nullptr;
+    max::object_obex_lookup(job, max::gensym("maxwrapper"), &mwrap);
+    return mwrap;
+}
+
 class mlmat_modal_fit : public object<mlmat_modal_fit>, public matrix_operator<>
 {
 public:
@@ -63,7 +79,7 @@ public:
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED       { "mlmat.spectral_peaks, mlmat.buffer_stft, mlmat.modal~, mlmat.modal_decompose" };
 
-    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be stable trajectories, one partial each, or the fits mix partials). This object fits each trajectory's ring-down and speaks mlmat.modal~'s matrix format directly: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording becomes a playable model. The fit per partial is the classic decaying-sinusoid identification: the decay rate is the negative slope of the natural log of the amplitude against time over the ring-down, starting after the partial's peak frame (the excitation bleed of the attack would corrupt the slope) and stopping at the fit floor (a noise plateau would flatten it) -- the same envelope convention mlmat.modal~ consumes, so the slope is the parameter. Set fftsize and overlap to match the analysis: the frame spacing is fftsize divided by overlap, and it converts slopes to rates per second. The gates: min_lifetime rejects window sidelobes and tracking glitches, max_freq_drift rejects wandering tracks (beating pairs -- two unresolved close modes amplitude-modulating as one -- and smeared noise peaks), merge_hz collapses track re-births (a partial that vanished and was re-born lands in a new column; the louder survivor wins), and max_modes keeps the loudest survivors. Outlet 2 is the fit report, one row per input track: the measured frequency, the measured decay rate, the peak amplitude, the mode index in outlet 0 (-1 if the track was not emitted), the lifetime, the fit points and the frequency drift -- plottable with jit.cellblock or jit.plot, so the fit quality is visible track by track. The honest limits: a recording carries no mode shapes and no modal masses, so outlet 1 emits a CONSTANT shape matrix -- every pickup and input position reads the same gain, the model is a bank of resonators (the wind exciters run at nominal calibration on the 2-plane parameters) -- and the decay fit needs a ring-down, so the source must be an impulsive strike or pluck, not a sustained bow or breath. Structure matching is the next version: the structure attribute will fit a parameterized solve (a bar, a string, a membrane) against the measured partials and emit its real mode shapes and masses, with the hybrid attribute appending the unmatched measured partials as raw modes."};
+    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be stable trajectories, one partial each, or the fits mix partials). This object fits each trajectory's ring-down and speaks mlmat.modal~'s matrix format directly: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording becomes a playable model. The fit per partial is the classic decaying-sinusoid identification: the decay rate is the negative slope of the natural log of the amplitude against time over the ring-down, starting after the partial's peak frame (the excitation bleed of the attack would corrupt the slope) and stopping at the fit floor (a noise plateau would flatten it) -- the same envelope convention mlmat.modal~ consumes, so the slope is the parameter. Set fftsize and overlap to match the analysis: the frame spacing is fftsize divided by overlap, and it converts slopes to rates per second. The gates: min_lifetime rejects window sidelobes and tracking glitches, max_freq_drift rejects wandering tracks (beating pairs -- two unresolved close modes amplitude-modulating as one -- and smeared noise peaks), merge_hz collapses track re-births (a partial that vanished and was re-born lands in a new column; the louder survivor wins), and max_modes keeps the loudest survivors. Outlet 2 is the fit report, one row per input track: the measured frequency, the measured decay rate, the peak amplitude, the mode index in outlet 0 (-1 if the track was not emitted), the lifetime, the fit points and the frequency drift -- plottable with jit.cellblock or jit.plot, so the fit quality is visible track by track. The honest limits: a recording carries no mode shapes and no modal masses, so outlet 1 emits a CONSTANT shape matrix -- every pickup and input position reads the same gain, the model is a bank of resonators (the wind exciters run at nominal calibration on the 2-plane parameters) -- and the decay fit needs a ring-down, so the source must be an impulsive strike or pluck, not a sustained bow or breath. Structure matching is the default: the structure attribute auto fits every line family and emits the best (set bar, beam, string, rod or tube to insist on one). Each family is a ONE-SCALAR frequency ladder (a bar is 1 : 2.756 : 5.404, a beam 1 : 6.266 : 17.55, a string harmonic, a stopped tube odd-harmonic) against the partials, fits the damping (the same constant-ratio plus Rayleigh model the decompose uses, recovered by a linear least squares), and emits a REAL solve of the package's own physics -- physical frequencies with the fitted damping, real modal masses, real mode shapes, so pickups, exciters, the touch and the Mass object all work spatially on your recording. The dumpout is a routable status bus: after every analysis a fit message (fit family-name modes claimed score; partials mode: fit modes fitted rejected fundamental t60), when a model dictionary emits a model message, and dumpfit's dictionary -- so [route fit model dictionary] separates the streams. The informational console prints are gone (errors stay on the console, the Max convention); dumpfit's dictionary carries the full residual ranking (the classification: what the sound is) and the fitted parameterization. The model dictionary (dumpfit is the only emission point -- the dumpout carries nothing until you ask, and in partials mode it is the summary: modes, fundamental, t60): an applied dictionary IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object builds and EMITS it immediately: the model is pure physics, no recording involved, so editing a value changes the sound the moment the dictionary is sent. The spectral_peaks output only GRADES the model against the recording (the claims, the residual column -- a structure far off your partials claims nothing and the report says so) and never rebuilds it. The schema is the same one dumpfit emits (structure, the family's parameters, the damping values, modes), so a dump fed straight back rebuilds the same model -- and the values are hard-typeable into a modal_decompose for a fully editable instrument. clearmodel returns to fitting the recording. The hybrid attribute appends the unclaimed measured partials (residual beyond match tolerance, 10 percent by default -- loose, because real recordings deviate 1 to 5 percent from the ideal ladders at the upper partials and an unclaimed partial is dropped when hybrid is off) as raw modes after the fitted structure's modes. The remaining limits: the 2d families (membrane, plate, circular) are next, and the line structures' frequency-degenerate pairs (string versus rod, both harmonic) are indistinguishable from frequencies alone -- pick by intent."};
 
     // the STFT analysis parameters, so the frame times are right
     // (frame f sits at f * fftsize / overlap / samplerate -- set
@@ -123,14 +139,535 @@ public:
     // stay forward-compatible. partials (the default) is the
     // direct model; the structure families arrive with the
     // matching solve
-    attribute<symbol> structure { this, "structure", "partials",
+    attribute<symbol> structure { this, "structure", "auto",
         description {
-            "The model family: partials (the default) fits the measured partials directly. The structure families (bar, string, membrane and the rest) match a parameterized solve against the recording and emit its real mode shapes and masses -- structure matching is the next version."
-        }
+            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via dumpfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters); auto fits every line family and emits the best, with the residual ranking out the dumpout. The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. membrane and plate matching arrives in the next version."
+        },
+        range {"partials", "auto", "bar", "beam", "string", "rod", "tube"}
     };
     attribute<bool> hybrid { this, "hybrid", false,
         description {
-            "In the structure-matching modes: append the unmatched measured partials as raw modes after the fitted structure's modes (off by default)."
+            "In the structure modes: append the UNCLAIMED measured partials (residual beyond match tolerance) as raw modes after the fitted structure's modes -- measured frequency and decay, nominal mass, constant shape. Off by default: an unclaimed partial is simply dropped."
+        }
+    };
+    attribute<number> match_tolerance { this, "match_tolerance", 10.0,
+        description {
+            "The structure-claim gate in percent: a measured partial whose nearest-mode frequency residual exceeds this is not claimed by the fitted family. Loose by default -- real recordings deviate 1 to 5 percent from the ideal ladders at the upper partials, and an unclaimed partial is dropped when hybrid is off. Tighten (3 to 5) once the report shows the fit's shape, with hybrid on to catch the fallers."
+        },
+        range {0.01, 100.0}
+    };
+
+    // --- the dictionary interface (the same machinery modal~
+    // carries): the INBOUND dictionary pins the fit's physical
+    // parameters (a present key is pinned, an absent one is
+    // fitted freely -- the same schema dumpfit emits, so a dump
+    // fed back reproduces the fit); the tube's sealed key also
+    // selects the stopped variant. the pins are sticky until the
+    // next dictionary
+    // the shared solve: family + parameters + damping + mode
+    // count -> the solved (f, sigma, mass) arrays and the
+    // resampled 128-position shape scan. used by matrix_calc's
+    // match path AND by emit_model_now (the immediate dict
+    // emission -- the model comes from the dict alone, pure
+    // physics, no recording involved)
+    bool solve_structure(mlmat::modal::match_family fam,
+                         const mlmat::modal::structure_params_t& p,
+                         double zeta, double alpha, double beta,
+                         size_t count,
+                         std::vector<double>& sf, std::vector<double>& ss,
+                         std::vector<double>& sm, arma::mat& shapes_scan)
+    {
+        arma::mat K, M;
+        mlmat::modal::modal_solution_t solution;
+        std::string solve_err;
+        switch (fam) {
+            case mlmat::modal::match_family::bar:
+            case mlmat::modal::match_family::beam: {
+                mlmat::modal::beam_params_t bp;
+                bp.elements = static_cast<size_t>(p.elements);
+                bp.length = p.length;
+                bp.youngs = p.youngs;
+                bp.density = p.density;
+                bp.area = p.area;
+                bp.inertia = p.inertia;
+                bp.free_free = fam == mlmat::modal::match_family::bar;
+                mlmat::modal::build_beam(bp, K, M);
+                solve_err = mlmat::modal::solve_modal(K, M, count,
+                    zeta, alpha, beta, solution, 2);
+                if (solve_err.empty())
+                    shapes_scan = mlmat::modal::resample_beam_shapes(
+                        solution.shapes, 128);
+                break;
+            }
+            case mlmat::modal::match_family::string: {
+                mlmat::modal::string_params_t sp;
+                sp.nodes = static_cast<size_t>(p.elements);
+                sp.length = p.length;
+                sp.tension = p.tension;
+                sp.density = p.density;
+                sp.area = p.string_area;
+                sp.youngs = 0.0;
+                sp.inertia = 0.0;
+                mlmat::modal::build_string(sp, K, M);
+                solve_err = mlmat::modal::solve_modal(K, M, count,
+                    zeta, alpha, beta, solution);
+                if (solve_err.empty())
+                    shapes_scan = mlmat::modal::resample_node_shapes(
+                        solution.shapes, 128);
+                break;
+            }
+            case mlmat::modal::match_family::rod: {
+                mlmat::modal::rod_params_t rp;
+                rp.springs = static_cast<size_t>(p.elements);
+                rp.length = p.length;
+                rp.youngs = p.youngs;
+                rp.density = p.density;
+                rp.area = p.area;
+                mlmat::modal::build_rod(rp, K, M);
+                solve_err = mlmat::modal::solve_modal(K, M, count,
+                    zeta, alpha, beta, solution);
+                if (solve_err.empty())
+                    shapes_scan = mlmat::modal::resample_node_shapes(
+                        solution.shapes, 128);
+                break;
+            }
+            case mlmat::modal::match_family::tube_open:
+            case mlmat::modal::match_family::tube_stopped: {
+                mlmat::modal::tube_params_t tp;
+                tp.nodes = static_cast<size_t>(p.elements);
+                tp.length = p.tube_length;
+                tp.radius = p.radius;
+                tp.temperature = p.temperature;
+                tp.sealed = fam == mlmat::modal::match_family::tube_stopped;
+                mlmat::modal::build_tube(tp, K, M);
+                solve_err = mlmat::modal::solve_modal(K, M, count,
+                    zeta, alpha, beta, solution);
+                if (solve_err.empty())
+                    shapes_scan = mlmat::modal::resample_node_shapes(
+                        solution.shapes, 128);
+                break;
+            }
+        }
+        if (!solve_err.empty()) {
+            cerr << "mlmat.modal_fit: solve failed: " << solve_err << endl;
+            return false;
+        }
+        sf = solution.freqs;
+        ss = solution.sigmas;
+        sm = solution.masses;
+        return sf.size() > 0;
+    }
+
+    // the APPLIED MODEL DICTIONARY: present keys are the model
+    // (used as-is), absent keys the canonical defaults -- the
+    // object solves these parameters directly and the claims
+    // merely GRADE the result against the recording. this
+    // replaced the v2.2 "pin" semantics (edit-and-keep meant
+    // evaluation, pruning meant fit, and one lucky claim could
+    // gut the model to a single mode): the user's questions --
+    // "why is it pins? why do I need to prune the dict?" --
+    // were the design review. edit a value, hear the change
+    struct model_dict_t {
+        bool valid = false;
+        mlmat::modal::match_family family = mlmat::modal::match_family::bar;
+        mlmat::modal::structure_params_t params;
+        double damping_pct = 0.2;
+        double dampalpha_pct = 0.0;
+        double dampbeta_pct = 0.0;
+        long modes = 0;   ///< 0 = the max_modes cap
+    };
+    model_dict_t m_model;
+
+    // the immediate emission: the model comes from the dict
+    // alone (pure physics -- no recording involved), so an
+    // applied dict builds and pushes it RIGHT NOW; the peaks
+    // matrix, when it next arrives, only GRADES it. (this is
+    // why the object does not need the analysis re-banged after
+    // a dict: the model was never data-dependent)
+    void emit_model_now()
+    {
+        if (!m_model.valid)
+            return;
+        auto* x = static_cast<max::t_object*>(min::object_base::maxobj());
+        auto* jitob = static_cast<max::t_object*>(
+            max::max_jit_obex_jitob_get(x));
+        if (!jitob)
+            return;
+        auto* mop = static_cast<max::t_object*>(
+            max::max_jit_obex_adornment_get(x, max::_jit_sym_jit_mop));
+        if (!mop)
+            return;
+        auto* outputs = static_cast<max::t_object*>(
+            max::object_method(mop, max::gensym("getoutputlist")));
+        auto* p_io = static_cast<max::t_object*>(
+            max::object_method(outputs, max::gensym("getindex"), 0));
+        auto* s_io = static_cast<max::t_object*>(
+            max::object_method(outputs, max::gensym("getindex"), 1));
+        auto* out_params = p_io
+            ? static_cast<max::t_object*>(max::object_method(p_io, max::gensym("getmatrix")))
+            : nullptr;
+        auto* out_shapes = s_io
+            ? static_cast<max::t_object*>(max::object_method(s_io, max::gensym("getmatrix")))
+            : nullptr;
+        if (!out_params || !out_shapes) {
+            cerr << "mlmat.modal_fit: the output matrices are not ready yet."
+                 << endl;
+            return;
+        }
+        std::vector<double> sf, ss, sm;
+        arma::mat shapes_scan;
+        const size_t count = static_cast<size_t>(m_model.modes > 0
+            ? m_model.modes : static_cast<long>(max_modes));
+        if (!solve_structure(m_model.family, m_model.params,
+                m_model.damping_pct / 100.0, m_model.dampalpha_pct / 100.0,
+                m_model.dampbeta_pct / 100.0, count, sf, ss, sm, shapes_scan))
+            return;
+        const long n = static_cast<long>(sf.size());
+
+        // the params: 4-plane (f, sigma, mass, loss 0)
+        auto p_savelock = max::object_method(out_params, max::_jit_sym_lock, (void*)1);
+        max::t_jit_matrix_info pin{};
+        pin.type = max::_jit_sym_float64;
+        pin.planecount = 4;
+        pin.dimcount = 2;
+        pin.dim[0] = n;
+        pin.dim[1] = 1;
+        max::object_method(out_params, max::_jit_sym_setinfo, &pin);
+        max::t_jit_matrix_info pinfo;
+        max::object_method(out_params, max::_jit_sym_getinfo, &pinfo);
+        max::uchar* pdata = nullptr;
+        max::object_method(out_params, max::_jit_sym_getdata, &pdata);
+        const bool p_ok = pdata != nullptr;
+        if (p_ok)
+            for (long m = 0; m < n; ++m) {
+                max::uchar* cell = pdata + static_cast<size_t>(m) * pinfo.dimstride[0];
+                auto* v = reinterpret_cast<double*>(cell);
+                v[0] = sf[static_cast<size_t>(m)];
+                v[1] = ss[static_cast<size_t>(m)];
+                v[2] = sm.empty() ? 1.0 : sm[static_cast<size_t>(m)];
+                v[3] = 0.0;
+            }
+        max::object_method(out_params, max::_jit_sym_lock, p_savelock);
+
+        // the shapes: the 128-position scan
+        auto s_savelock = max::object_method(out_shapes, max::_jit_sym_lock, (void*)1);
+        max::t_jit_matrix_info sin{};
+        sin.type = max::_jit_sym_float64;
+        sin.planecount = 1;
+        sin.dimcount = 2;
+        sin.dim[0] = n;
+        sin.dim[1] = 128;
+        max::object_method(out_shapes, max::_jit_sym_setinfo, &sin);
+        max::t_jit_matrix_info sinfo;
+        max::object_method(out_shapes, max::_jit_sym_getinfo, &sinfo);
+        max::uchar* sdata = nullptr;
+        max::object_method(out_shapes, max::_jit_sym_getdata, &sdata);
+        const bool s_ok = sdata != nullptr && sinfo.dim[1] == 128;
+        if (s_ok)
+            for (long pp = 0; pp < 128; ++pp) {
+                max::uchar* rowp = sdata + static_cast<size_t>(pp) * sinfo.dimstride[1];
+                for (long m = 0; m < n; ++m) {
+                    auto* v = reinterpret_cast<double*>(rowp + static_cast<size_t>(m) * sinfo.dimstride[0]);
+                    *v = (shapes_scan.n_rows == 128)
+                        ? shapes_scan(static_cast<arma::uword>(pp),
+                                       static_cast<arma::uword>(m))
+                        : 1.0;
+                }
+            }
+        max::object_method(out_shapes, max::_jit_sym_lock, s_savelock);
+
+        if (p_ok && s_ok) {
+            // store + push: each matrix outlet sends
+            // "jit_matrix <name>"
+            m_last_modes = n;
+            max::max_jit_mop_outputmatrix(x);
+            // the routable model notification -- the graded
+            // numbers (score, claims) arrive with the next `fit`
+            // message when the peaks matrix does
+            atoms m { atom(symbol(mlmat::modal::family_name(m_model.family))),
+                      atom(static_cast<double>(n)),
+                      atom(n > 0 ? sf[0]
+                                 : mlmat::modal::evaluate_f1(m_model.family,
+                                                             m_model.params)) };
+            emit_status("model", m);   // model <family> <modes> <f0>
+        } else {
+            cerr << "mlmat.modal_fit: the output matrices had no data."
+                 << endl;
+        }
+    }
+
+    void apply_fit_dict(max::t_dictionary* d)
+    {
+        if (!d)
+            return;
+        long ac = 0;
+        max::t_atom* av = nullptr;
+        auto get1 = [&](const char* key, double& out) -> bool {
+            if (max::dictionary_getatoms(d, max::gensym(key), &ac, &av)
+                    == c74::max::MAX_ERR_NONE && ac > 0) {
+                atom a;
+                a = av[0];
+                out = static_cast<double>(a);
+                return true;
+            }
+            return false;
+        };
+        model_dict_t m;
+        double v;
+        if (max::dictionary_getatoms(d, max::gensym("structure"), &ac, &av)
+                == c74::max::MAX_ERR_NONE && ac > 0) {
+            atom a;
+            a = av[0];
+            const std::string nm = std::string(static_cast<symbol>(a));
+            if (nm == "partials") {
+                m_model.valid = false;
+                emit_status("model", { atom(symbol("cleared")) });
+                return;
+            }
+            if (!mlmat::modal::family_from_name(nm, m.family)) {
+                cerr << "modal_fit: unknown structure \"" << nm
+                     << "\" in the dictionary (bar, beam, string, rod, tube)."
+                     << endl;
+                return;
+            }
+        } else {
+            cerr << "modal_fit: the model dictionary needs a structure key."
+                 << endl;
+            return;
+        }
+        if (get1("sealed", v) && v > 0.5
+            && m.family == mlmat::modal::match_family::tube_open)
+            m.family = mlmat::modal::match_family::tube_stopped;
+        if (get1("elements", v)) m.params.elements = static_cast<long>(v);
+        if (get1("length", v)) m.params.length = v;
+        if (get1("tube_length", v)) m.params.tube_length = v;
+        if (get1("youngs", v)) m.params.youngs = v;
+        if (get1("tension", v)) m.params.tension = v;
+        if (get1("density", v)) m.params.density = v;
+        if (get1("area", v)) m.params.area = v;
+        if (get1("string_area", v)) m.params.string_area = v;
+        if (get1("inertia", v)) m.params.inertia = v;
+        if (get1("radius", v)) m.params.radius = v;
+        if (get1("temperature", v)) m.params.temperature = v;
+        if (get1("damping", v)) m.damping_pct = v;
+        if (get1("dampalpha", v)) m.dampalpha_pct = v;
+        if (get1("dampbeta", v)) m.dampbeta_pct = v;
+        if (get1("modes", v)) m.modes = static_cast<long>(v);
+        m.valid = true;
+        m_model = m;
+
+        // the model comes from the dict alone: build and push it
+        // RIGHT NOW (edit a value, hear the change -- no re-bang
+        // needed); the peaks matrix, when it next arrives, only
+        // grades it
+        emit_model_now();
+    }
+
+    message<> clearmodel { this, "clearmodel",
+        "Clears the applied model dictionary: back to fitting the recording (no dictionary = the fit; a dictionary = build that model, immediately). Announces itself on the dumpout as model cleared.",
+        MIN_FUNCTION {
+            m_model.valid = false;
+            emit_status("model", { atom(symbol("cleared")) });
+            return {};
+        }
+    };
+
+    // the inbound dictionary (the atom form from a [dict]
+    // object's outlet, or the name form from the dict message)
+    message<> dictionary_msg { this, "dictionary",
+        "Applies a MODEL dictionary and emits it immediately. The dict IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object solves those parameters directly (pure physics: no recording involved, so no re-bang is needed -- edit a value, hear the change). structure selects the family (sealed the tube's stopped variant, modes the emitted mode count); the spectral_peaks output, when it arrives, only GRADES the model against the recording (the claims, the residual column) -- it never rebuilds it. The schema is the same one dumpfit emits, so a dump fed straight back rebuilds the same model. clearmodel returns to fitting the recording.",
+        MIN_FUNCTION {
+            if (args.empty())
+                return {};
+            const auto raw = const_cast<max::t_atom*>(
+                static_cast<const max::t_atom*>(&args[0]));
+            if (max::atomisdictionary(raw)) {
+                apply_fit_dict(static_cast<max::t_dictionary*>(max::atom_getobj(raw)));
+            } else {
+                const auto nm = static_cast<symbol>(args[0]);
+                auto inst = max::dictobj_findregistered_retain(nm);
+                if (!inst) {
+                    cerr << "dictionary: no dictionary named \""
+                         << std::string(nm) << "\" is registered" << endl;
+                    return {};
+                }
+                apply_fit_dict(inst);
+                max::dictobj_release(inst);
+            }
+            return {};
+        }
+    };
+
+    message<> dict_msg { this, "dict",
+        "Pins the fit from a NAMED dictionary: the name looks up a registered dictionary and applies it -- the same schema as the dictionary message.",
+        MIN_FUNCTION {
+            if (args.empty())
+                return {};
+            const auto nm = static_cast<symbol>(args[0]);
+            auto inst = max::dictobj_findregistered_retain(nm);
+            if (!inst) {
+                cerr << "dict: no dictionary named \""
+                     << std::string(nm) << "\" is registered" << endl;
+                return {};
+            }
+            apply_fit_dict(inst);
+            max::dictobj_release(inst);
+            return {};
+        }
+    };
+
+    // dumpfit: the fit's identity as a dictionary out the
+    // dumpout ("dictionary" followed by its registered name, the
+    // same convention the modal~ dict round settled): the fitted
+    // parameterization (hard-type it into a modal_decompose for
+    // an editable instrument), the fitted damping, the score,
+    // and -- in auto mode -- the full residual ranking (the
+    // classification: what the sound IS)
+    void emit_fit_dict(max::t_object* x,
+                       const std::vector<mlmat::modal::match_result_t>& fits,
+                       size_t best, long n_modes)
+    {
+        if (fits.empty())
+            return;
+        std::ostringstream nm;
+        nm << "mlmat_modal_fit_state_"
+           << std::hex << reinterpret_cast<std::uintptr_t>(static_cast<void*>(x));
+        max::t_symbol* name = max::gensym(nm.str().c_str());
+        bool existed = false;
+        auto inst = max::dictobj_findregistered_retain(name);
+        if (inst)
+            existed = true;
+        else {
+            inst = max::dictionary_new();
+            inst = max::dictobj_register(inst, &name);
+        }
+        max::dictionary_clear(inst);
+        auto put = [&](const char* key, double val) {
+            max::t_atom a;
+            max::atom_setfloat(&a, static_cast<max::t_atom_float>(val));
+            max::dictionary_appendatoms(inst, max::gensym(key), 1, &a);
+        };
+        auto putsym = [&](const char* key, const char* val) {
+            max::t_atom a;
+            max::atom_setsym(&a, max::gensym(val));
+            max::dictionary_appendatoms(inst, max::gensym(key), 1, &a);
+        };
+        const mlmat::modal::match_result_t& r = fits[best];
+        const mlmat::modal::structure_params_t& p = r.params;
+        const bool stopped = r.family == mlmat::modal::match_family::tube_stopped;
+        putsym("structure", stopped ? "tube" : mlmat::modal::family_name(r.family));
+        if (r.family == mlmat::modal::match_family::tube_open
+            || r.family == mlmat::modal::match_family::tube_stopped)
+            put("sealed", stopped ? 1.0 : 0.0);
+        if (r.family == mlmat::modal::match_family::tube_open
+            || r.family == mlmat::modal::match_family::tube_stopped) {
+            put("tube_length", p.tube_length);
+            put("radius", p.radius);
+            put("temperature", p.temperature);
+        } else {
+            put("length", p.length);
+            put("elements", static_cast<double>(p.elements));
+            if (r.family == mlmat::modal::match_family::string) {
+                put("tension", p.tension);
+                put("density", p.density);
+                put("string_area", p.string_area);
+            } else if (r.family == mlmat::modal::match_family::bar
+                || r.family == mlmat::modal::match_family::beam) {
+                put("youngs", p.youngs);
+                put("density", p.density);
+                put("area", p.area);
+                put("inertia", p.inertia);
+            } else {
+                put("youngs", p.youngs);
+                put("density", p.density);
+                put("area", p.area);
+            }
+        }
+        put("damping", r.damping_pct);
+        put("dampalpha", r.dampalpha_pct);
+        put("dampbeta", r.dampbeta_pct);
+        put("f1", r.f1);
+        put("score", r.score);
+        put("modes", static_cast<double>(n_modes));   // the round
+        // trip rebuilds THIS model, not the max_modes cap
+        // the ranking (auto: every family tried; a single family:
+        // just its own score)
+        max::t_dictionary* rank = max::dictionary_new();
+        for (const auto& f : fits) {
+            max::t_atom a;
+            max::atom_setfloat(&a, static_cast<max::t_atom_float>(f.score));
+            max::dictionary_appendatoms(rank,
+                max::gensym(mlmat::modal::family_name(f.family)), 1, &a);
+        }
+        max::dictionary_appenddictionary(inst, max::gensym("ranking"),
+                                         reinterpret_cast<max::t_object*>(rank));
+        max::t_atom da;
+        max::atom_setsym(&da, name);
+        max::outlet_anything(m_dumpout, max::gensym("dictionary"), 1, &da);
+        if (existed)
+            max::dictobj_release(inst);   // drop our retain
+    }
+
+    // the LAST analysis (dumpfit is the ONLY emission point --
+    // the dumpout carries only what you ask for, the same
+    // convention as modal~'s dumpdict): the match stores its
+    // fits, the partials mode stores its summary
+    std::vector<mlmat::modal::match_result_t> m_last_fits;
+    size_t m_last_best = 0;
+    long m_last_modes = 0;
+    bool m_have_summary = false;
+    long m_summary_modes = 0;
+    double m_summary_f0 = 0.0, m_summary_t60 = 0.0;
+
+    // the partials summary dict: {structure, modes, fundamental,
+    // t60} -- the console line as data, for batch workflows that
+    // collect one dict per recording (round-trips harmlessly:
+    // the pin set ignores every summary key)
+    void emit_summary_dict(max::t_object* x)
+    {
+        std::ostringstream nm;
+        nm << "mlmat_modal_fit_state_"
+           << std::hex << reinterpret_cast<std::uintptr_t>(static_cast<void*>(x));
+        max::t_symbol* name = max::gensym(nm.str().c_str());
+        bool existed = false;
+        auto inst = max::dictobj_findregistered_retain(name);
+        if (inst)
+            existed = true;
+        else {
+            inst = max::dictionary_new();
+            inst = max::dictobj_register(inst, &name);
+        }
+        max::dictionary_clear(inst);
+        auto put = [&](const char* key, double val) {
+            max::t_atom a;
+            max::atom_setfloat(&a, static_cast<max::t_atom_float>(val));
+            max::dictionary_appendatoms(inst, max::gensym(key), 1, &a);
+        };
+        max::t_atom sa;
+        max::atom_setsym(&sa, max::gensym("partials"));
+        max::dictionary_appendatoms(inst, max::gensym("structure"), 1, &sa);
+        put("modes", static_cast<double>(m_summary_modes));
+        put("fundamental", m_summary_f0);
+        put("t60", m_summary_t60);
+        max::t_atom da;
+        max::atom_setsym(&da, name);
+        max::outlet_anything(m_dumpout, max::gensym("dictionary"), 1, &da);
+        if (existed)
+            max::dictobj_release(inst);   // drop our retain
+    }
+
+    message<> dumpfit_msg { this, "dumpfit",
+        "Emits the last analysis's dictionary out the dumpout (the dictionary message is the only emission point for the DICT -- the dumpout otherwise carries the routable status messages: fit after every analysis, model when a model dictionary emits). In the structure modes: the fitted parameterization, the damping, the score, the mode count and the residual ranking -- hard-type it into a modal_decompose for an editable instrument, or feed it back to build that model. In partials mode: the summary (structure, modes, fundamental, t60).",
+        MIN_FUNCTION {
+            if (!m_last_fits.empty()) {
+                emit_fit_dict(min::object_base::maxobj(), m_last_fits,
+                              m_last_best, m_last_modes);
+            } else if (m_have_summary) {
+                emit_summary_dict(min::object_base::maxobj());
+            } else {
+                cerr << "dumpfit: no analysis yet (send the tracked peaks matrix first)." << endl;
+            }
+            return {};
         }
     };
 
@@ -153,6 +690,51 @@ public:
             max::max_jit_class_wrap_standard(c, this_jit_class, 0);
             max::class_addmethod(c, reinterpret_cast<max::method>(mlmat_modal_fit_assist),
                                  "assist", max::A_CANT, 0);
+            return {};
+        }
+    };
+
+    // the canonical custom-mop sequence (see the decompose and
+    // AGENTS.md): create the dumpout outlet OURSELVES, register
+    // it with the obex and CAPTURE the pointer -- dumpfit
+    // emits directly on it. the getter forms do NOT work: the
+    // decompose's object_obex_dumpout indirection silently lost
+    // the pitch message, and this object's first version used
+    // max_jit_obex_dumpout_get at emit time, which returned
+    // null -- outlet_anything(null) is a silent no-op and the
+    // fit dict never appeared (the trap's second bite)
+    void* m_dumpout = nullptr;
+
+    // the routable status stream: the dumpout carries
+    // selector-tagged messages (fit, model) so [route] separates
+    // them from the fit dictionary -- the informational console
+    // prints became this bus (errors stay on the console, the
+    // Max convention); the dictionary message rides the same
+    // outlet as before
+    void emit_status(const char* sel, const atoms& as)
+    {
+        if (!m_dumpout)
+            return;   // a null outlet is a no-op (an object with
+                      // no box, e.g. instantiated from JS)
+        max::outlet_anything(m_dumpout, max::gensym(sel),
+            static_cast<short>(as.size()),
+            const_cast<max::t_atom*>(static_cast<const max::t_atom*>(as.data())));
+    }
+
+    message<> mop_setup { this, "mop_setup",
+        MIN_FUNCTION {
+            max::t_object* x = args.empty()
+                ? maxob_from_jitob(min::object_base::maxobj())
+                : static_cast<max::t_object*>(args.back());
+            max::t_object* o = min::object_base::maxobj();
+            max::max_jit_obex_jitob_set(x, o);
+            m_dumpout = max::outlet_new(x, nullptr);
+            max::max_jit_obex_dumpout_set(x, m_dumpout);
+            const max::t_jit_err e1 = max::max_jit_mop_setup(x);
+            const max::t_jit_err e2 = max::max_jit_mop_inputs(x);
+            const max::t_jit_err e3 = max::max_jit_mop_outputs(x);
+            if (e1 || e2 || e3)
+                cerr << "mop setup error " << e1 << "/" << e2 << "/" << e3 << endl;
             return {};
         }
     };
@@ -200,12 +782,6 @@ public:
             const long frames = in_minfo.dim[0];
             const long tracks = in_minfo.dim[1];
 
-            if (structure != symbol("partials")) {
-                cerr << "mlmat.modal_fit: structure matching (bar, string, membrane, ...) "
-                        "arrives in the next version; @structure partials fits the measured "
-                        "partials directly." << endl;
-            }
-
             // read the trajectories: frame-major amp/freq arrays
             // (plane 2, the phases, is not used by the fit)
             max::uchar* in_data = nullptr;
@@ -244,21 +820,333 @@ public:
             cfg.max_freq_drift = static_cast<double>(max_freq_drift);
             cfg.merge_hz = static_cast<double>(merge_hz);
             cfg.max_modes = static_cast<long>(max_modes);
+            cfg.match_tolerance = static_cast<double>(match_tolerance) / 100.0;
             const std::vector<mlmat::modal::fit_track_t> rows =
                 mlmat::modal::fit_partial_tracks(amps, freqs, frames, tracks, cfg);
 
-            // the emitted modes (mode_index assigned, ascending
-            // frequency)
-            long n_modes = 0;
-            for (const auto& r : rows)
-                if (r.mode_index >= 0)
-                    n_modes = std::max(n_modes, r.mode_index + 1);
+            // the dispatch: an APPLIED MODEL DICTIONARY takes
+            // precedence (the dict IS the model: its parameters
+            // are solved directly, the claims merely grade it);
+            // then partials (the direct v1 model) or the
+            // structure match (the family ladders and the real solve)
+            const symbol struct_sym = static_cast<symbol>(structure.get());
+            const bool use_model = m_model.valid;
+            const bool do_match = use_model || !(struct_sym == symbol("partials"));
+            std::vector<mlmat::modal::match_family> fams;
+            if (use_model) {
+                fams = { m_model.family };
+            } else if (do_match) {
+                if (struct_sym == symbol("membrane") || struct_sym == symbol("plate")
+                    || struct_sym == symbol("circular")) {
+                    cerr << "mlmat.modal_fit: the 2d families' dense clustered "
+                            "spectra arrive in the next version." << endl;
+                } else if (struct_sym == symbol("auto")) {
+                    fams = { mlmat::modal::match_family::bar,
+                             mlmat::modal::match_family::beam,
+                             mlmat::modal::match_family::string,
+                             mlmat::modal::match_family::rod,
+                             mlmat::modal::match_family::tube_open,
+                             mlmat::modal::match_family::tube_stopped };
+                } else if (struct_sym == symbol("tube")) {
+                    // both sealed variants: the ranking tells them
+                    // apart (an applied model dictionary carries
+                    // its own sealed choice -- see apply_fit_dict)
+                    fams = { mlmat::modal::match_family::tube_open,
+                             mlmat::modal::match_family::tube_stopped };
+                } else {
+                    const std::string fam_name = std::string(struct_sym);
+                    mlmat::modal::match_family fam;
+                    if (mlmat::modal::family_from_name(fam_name, fam))
+                        fams = { fam };
+                    else
+                        cerr << "mlmat.modal_fit: unknown structure \""
+                             << fam_name << "\" (partials, auto, bar, "
+                                "beam, string, rod, tube)." << endl;
+                }
+            }
 
-            // outlet 0: the modal parameters, dim (modes, 1),
-            // 2-plane -- mlmat.modal~'s parameter input directly
+            // fit every candidate family (pure: the closed-form
+            // ladders). an applied model dictionary skips the
+            // search entirely -- the parameters ARE the model;
+            // its score still grades it against the recording
+            std::vector<mlmat::modal::match_result_t> fits;
+            for (auto fam : fams) {
+                if (use_model) {
+                    mlmat::modal::match_result_t r;
+                    r.family = m_model.family;
+                    r.params = m_model.params;
+                    r.damping_pct = m_model.damping_pct;
+                    r.dampalpha_pct = m_model.dampalpha_pct;
+                    r.dampbeta_pct = m_model.dampbeta_pct;
+                    r.evaluated = true;
+                    r.f1 = mlmat::modal::evaluate_f1(m_model.family, m_model.params);
+                    // the grade: the same capped Chamfer score the
+                    // families compete with (and the claims in the
+                    // report use it implicitly through the solve)
+                    std::vector<size_t> fitted_idx;
+                    double fmin = 1.0e30;
+                    for (size_t i = 0; i < rows.size(); ++i)
+                        if (rows[i].fitted) {
+                            fitted_idx.push_back(i);
+                            fmin = std::min(fmin, rows[i].freq);
+                        }
+                    if (!fitted_idx.empty()) {
+                        const auto ladder = mlmat::modal::family_ladder(fam,
+                            static_cast<size_t>(std::max(2L, cfg.max_modes)));
+                        const double cap = std::pow(std::log(1.0
+                            + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
+                        r.score = mlmat::modal::ladder_score(r.f1, ladder,
+                            rows, fitted_idx, cap);
+                        // the ladder claims for the report's
+                        // predicted columns before the solve refines
+                        r.claimed.assign(rows.size(), -1);
+                        r.predicted_f.assign(rows.size(), 0.0);
+                        r.predicted_sigma.assign(rows.size(), 0.0);
+                        r.residual.assign(rows.size(), 0.0);
+                        for (size_t i = 0; i < rows.size(); ++i) {
+                            if (!rows[i].fitted)
+                                continue;
+                            double bd = 1.0e30;
+                            int bm = -1;
+                            for (size_t m = 0; m < ladder.size(); ++m) {
+                                const double d = std::fabs(std::log(rows[i].freq
+                                    / (r.f1 * ladder[m])));
+                                if (d < bd) { bd = d; bm = static_cast<int>(m); }
+                            }
+                            r.predicted_f[i] = r.f1 * ladder[static_cast<size_t>(bm)];
+                            r.residual[i] = rows[i].freq / r.predicted_f[i] - 1.0;
+                        }
+                    }
+                    fits.push_back(r);
+                } else {
+                    fits.push_back(
+                        mlmat::modal::fit_structure(fam, rows,
+                            mlmat::modal::structure_params_t{}, cfg));
+                }
+            }
+            size_t best = 0;
+            for (size_t i = 1; i < fits.size(); ++i)
+                if (fits[i].score < fits[best].score)
+                    best = i;
+
+            // --- the emitted model ---
+            // partials: the measured rows (mode_index >= 0), 2-plane
+            // params, constant shapes. match: the family's SOLVE
+            // (the package's own physics -- a dumpfit-derived
+            // decompose reproduces this exactly) with claims
+            // recomputed against the solved spectrum, plus the
+            // hybrid appends
+            long n_modes = 0;
+            long n_params_planes = 2;
+            long n_shape_positions = 8;
+            std::vector<double> ef, es, em;   // params planes
+            std::vector<double> shapes_flat;  // (position, mode) row-major
+            std::vector<long> report_mode_idx(static_cast<size_t>(tracks), -1);
+            std::vector<double> report_pred_f(static_cast<size_t>(tracks), 0.0);
+            std::vector<double> report_pred_s(static_cast<size_t>(tracks), 0.0);
+            std::vector<double> report_resid(static_cast<size_t>(tracks), 0.0);
+            std::vector<char> report_claimed(static_cast<size_t>(tracks), 0);
+
+            if (!do_match || fits.empty()) {
+                // ---- the direct model (v1 semantics) ----
+                for (const auto& r : rows)
+                    if (r.mode_index >= 0)
+                        n_modes = std::max(n_modes, r.mode_index + 1);
+                ef.assign(static_cast<size_t>(n_modes), 0.0);
+                es.assign(static_cast<size_t>(n_modes), 0.0);
+                for (const auto& r : rows) {
+                    if (r.mode_index < 0)
+                        continue;
+                    ef[static_cast<size_t>(r.mode_index)] = r.freq;
+                    es[static_cast<size_t>(r.mode_index)] = r.sigma;
+                    report_mode_idx[static_cast<size_t>(&r - rows.data())] =
+                        r.mode_index;
+                    report_pred_f[static_cast<size_t>(&r - rows.data())] = r.freq;
+                    report_pred_s[static_cast<size_t>(&r - rows.data())] = r.sigma;
+                }
+                n_shape_positions = 8;
+                shapes_flat.assign(static_cast<size_t>(n_modes * n_shape_positions),
+                                   1.0);
+            }
+
+            std::string family_report;
+            const mlmat::modal::match_result_t* mr = nullptr;
+            if (do_match && !fits.empty())
+                mr = &fits[best];
+
+            if (mr) {
+                const mlmat::modal::match_result_t& r = *mr;
+                const mlmat::modal::structure_params_t& p = r.params;
+                // the damping handed to the solve (fitted or, in
+                // the model-dict path, exactly as the dict says)
+                const double zeta = r.damping_pct / 100.0;
+                const double alpha = r.dampalpha_pct / 100.0;
+                const double beta = r.dampbeta_pct / 100.0;
+
+                // the emitted span: the FIT is evidence-bounded
+                // BOTH ways -- modes [lowest claimed .. highest
+                // claimed] -- nothing below the first evidenced
+                // partial (a marimba fit against the bar family
+                // claimed ladder modes 4, 10, 19; the old
+                // highest+1 rule then emitted the whole LOW
+                // ladder including the unmeasured 50 Hz flap --
+                // pitched low and flappy), nothing above the
+                // last. the APPLIED MODEL dict emits the FULL
+                // requested ladder (the dict IS the model; the
+                // claims only grade it -- a claimed-span
+                /// restriction gutted a graded model to a
+                /// single lucky mode once)
+                long highest = -1, lowest = 1000000;
+                size_t span_lo = 0, count = 0;
+                if (use_model) {
+                    count = static_cast<size_t>(m_model.modes > 0
+                        ? m_model.modes : cfg.max_modes);
+                } else {
+                    for (int c : r.claimed) {
+                        if (c < 0)
+                            continue;
+                        highest = std::max(highest, static_cast<long>(c));
+                        lowest = std::min(lowest, static_cast<long>(c));
+                    }
+                    span_lo = (highest >= 0) ? static_cast<size_t>(lowest) : 0;
+                    count = (highest >= 0) ? static_cast<size_t>(highest) + 1 : 0;
+                }
+                if (count == 0)
+                    cerr << "mlmat.modal_fit: no partials claimed by "
+                         << mlmat::modal::family_name(r.family)
+                         << " -- the PREVIOUS MODEL STANDS (the outputs are not "
+                            "replaced). Loosen match tolerance, try auto, or "
+                            "clearmodel if an applied dictionary is steering the fit."
+                         << endl;
+
+                if (count > 0) {
+                    // ---- the solve (the package's own physics,
+                    // via the shared helper) ----
+                    n_shape_positions = 128;
+                    std::vector<double> sol_f, sol_s, sol_m;
+                    arma::mat shapes_scan;
+                    const bool ok = solve_structure(r.family, p, zeta, alpha,
+                        beta, count, sol_f, sol_s, sol_m, shapes_scan);
+                    const struct Solved { std::vector<double> freqs, sigmas, masses; };
+                    Solved solution;
+                    solution.freqs = sol_f;
+                    solution.sigmas = sol_s;
+                    solution.masses = sol_m;
+                    if (!ok)
+                        cerr << "mlmat.modal_fit: the solve produced no modes; "
+                                "the previous model stands." << endl;
+                    else {
+                        const size_t ns = solution.freqs.size();
+                        // the EMITTED span: solved modes
+                        // [span_lo .. ns) -- nothing below the
+                        // lowest claimed partial (the flap rule;
+                        // see the span computation above). the
+                        // emitted index shifts by span_lo
+                        const size_t ne = (ns > span_lo) ? ns - span_lo : 0;
+                        // claims recomputed against the SOLVED
+                        // spectrum (the discrete chain sits slightly
+                        // under the continuum ladder at the upper
+                        // modes -- the solved values are what the
+                        // model actually emits, so they are the
+                        // honest predicted columns)
+                        struct hyb_t { size_t row; double f, s; };
+                        std::vector<hyb_t> hyb;
+                        for (size_t i = 0; i < rows.size(); ++i) {
+                            if (!rows[i].fitted)
+                                continue;
+                            long bm = -1;
+                            double bd = 1.0e30;
+                            for (size_t m = span_lo; m < ns; ++m) {
+                                const double d = std::fabs(std::log(rows[i].freq
+                                    / solution.freqs[m]));
+                                if (d < bd) { bd = d; bm = static_cast<long>(m); }
+                            }
+                            if (bm < 0)
+                                continue;
+                            const size_t sm = static_cast<size_t>(bm);
+                            const double pf = solution.freqs[sm];
+                            const double resid = rows[i].freq / pf - 1.0;
+                            if (std::fabs(resid) <= cfg.match_tolerance) {
+                                report_claimed[i] = 1;
+                                report_mode_idx[i] = bm - static_cast<long>(span_lo);
+                                report_pred_f[i] = pf;
+                                report_pred_s[i] = solution.sigmas[sm];
+                                report_resid[i] = resid;
+                            } else if (hybrid) {
+                                hyb.push_back({ i, rows[i].freq, rows[i].sigma });
+                                report_pred_f[i] = rows[i].freq;
+                                report_pred_s[i] = rows[i].sigma;
+                                report_resid[i] = 0.0;
+                            } else {
+                                report_pred_f[i] = pf;
+                                report_pred_s[i] = solution.sigmas[sm];
+                                report_resid[i] = resid;
+                            }
+                        }
+
+                        // the params: the emitted span of solved
+                        // modes (real masses, the fitted damping)
+                        // then the hybrid appends (measured,
+                        // nominal)
+                        n_params_planes = 4;
+                        n_modes = static_cast<long>(ne) + static_cast<long>(hyb.size());
+                        ef.assign(static_cast<size_t>(n_modes), 0.0);
+                        es.assign(static_cast<size_t>(n_modes), 0.0);
+                        em.assign(static_cast<size_t>(n_modes), 0.0);
+                        for (size_t m = span_lo; m < ns; ++m) {
+                            const size_t e = m - span_lo;
+                            ef[e] = solution.freqs[m];
+                            es[e] = solution.sigmas[m];
+                            em[e] = solution.masses[m];
+                        }
+                        std::sort(hyb.begin(), hyb.end(),
+                            [](const hyb_t& a, const hyb_t& b) { return a.f < b.f; });
+                        for (size_t h = 0; h < hyb.size(); ++h) {
+                            const size_t m = ne + h;
+                            ef[m] = hyb[h].f;
+                            es[m] = hyb[h].s;
+                            em[m] = 1.0;
+                            report_mode_idx[hyb[h].row] = static_cast<long>(m);
+                        }
+
+                        // the shapes: the solved scan, then
+                        // constant rows for the hybrid modes
+                        shapes_flat.assign(static_cast<size_t>(n_modes)
+                            * static_cast<size_t>(n_shape_positions), 1.0);
+                        if (shapes_scan.n_rows == static_cast<arma::uword>(n_shape_positions))
+                            for (long pp = 0; pp < n_shape_positions; ++pp)
+                                for (size_t m = span_lo; m < ns; ++m) {
+                                    const size_t e = m - span_lo;
+                                    shapes_flat[static_cast<size_t>(pp) * n_modes + e]
+                                        = shapes_scan(static_cast<arma::uword>(pp),
+                                                       static_cast<arma::uword>(m));
+                                }
+
+                        // the fit's identity for the console + dict
+                        std::ostringstream fr;
+                        fr << mlmat::modal::family_name(r.family);
+                        family_report = fr.str();
+                    }
+                }
+            }
+
+            // ---- fill the three output matrices ----
+            // THE EMPTY-MODEL GUARD: a fit with zero modes never
+            // replaces the outputs (an empty params matrix used
+            // to publish dead silence over a working model in
+            // mlmat.modal~ -- a fully pinned evaluation whose
+            // structure sits far off the recording claims
+            // nothing, and "no matter what I do" silence was the
+            // result; the previous matrices stand and are simply
+            // re-sent)
+            const bool emit_model = n_modes > 0;
+            if (!emit_model)
+                cerr << "mlmat.modal_fit: 0 modes -- the previous model stands "
+                        "(the report still updates)." << endl;
             max::t_jit_matrix_info pin{};
+            if (emit_model) {
             pin.type = max::_jit_sym_float64;
-            pin.planecount = 2;
+            pin.planecount = n_params_planes;
             pin.dimcount = 2;
             pin.dim[0] = n_modes;
             pin.dim[1] = 1;
@@ -272,27 +1160,23 @@ public:
                 err = max::JIT_ERR_INVALID_OUTPUT;
                 goto out;
             }
-            for (const auto& r : rows) {
-                if (r.mode_index < 0)
-                    continue;
-                max::uchar* cell = pdata + static_cast<size_t>(r.mode_index) * pinfo.dimstride[0];
+            for (long m = 0; m < n_modes; ++m) {
+                max::uchar* cell = pdata + static_cast<size_t>(m) * pinfo.dimstride[0];
                 auto* v = reinterpret_cast<double*>(cell);
-                v[0] = r.freq;
-                v[1] = r.sigma;
+                v[0] = ef[static_cast<size_t>(m)];
+                v[1] = es[static_cast<size_t>(m)];
+                if (n_params_planes >= 3)
+                    v[2] = em.empty() ? 1.0 : em[static_cast<size_t>(m)];
+                if (n_params_planes >= 4)
+                    v[3] = 0.0;   // no tone-hole loss in a fitted model
             }
 
-            // outlet 1: the CONSTANT shapes matrix, dim (modes,
-            // positions) in the decompose's convention -- with no
-            // spatial information in a recording every position
-            // reads the same gain (structure matching replaces
-            // these with real shapes)
-            const long k_shape_positions = 8;
             max::t_jit_matrix_info sin{};
             sin.type = max::_jit_sym_float64;
             sin.planecount = 1;
             sin.dimcount = 2;
             sin.dim[0] = n_modes;
-            sin.dim[1] = k_shape_positions;
+            sin.dim[1] = n_shape_positions;
             max::object_method(out_shapes, max::_jit_sym_setinfo, &sin);
             max::t_jit_matrix_info sinfo;
             max::object_method(out_shapes, max::_jit_sym_getinfo, &sinfo);
@@ -303,18 +1187,25 @@ public:
                 err = max::JIT_ERR_INVALID_OUTPUT;
                 goto out;
             }
-            for (long p = 0; p < k_shape_positions; ++p) {
-                max::uchar* rowp = sdata + static_cast<size_t>(p) * sinfo.dimstride[1];
+            for (long pp = 0; pp < n_shape_positions; ++pp) {
+                max::uchar* rowp = sdata + static_cast<size_t>(pp) * sinfo.dimstride[1];
                 for (long m = 0; m < n_modes; ++m) {
                     auto* v = reinterpret_cast<double*>(rowp + static_cast<size_t>(m) * sinfo.dimstride[0]);
-                    *v = 1.0;
+                    *v = shapes_flat.empty() ? 1.0
+                        : shapes_flat[static_cast<size_t>(pp) * n_modes + m];
                 }
             }
+            }   // emit_model
 
-            // outlet 2: the report, dim (tracks, 1), 7-plane
+            // the report: 10 planes, one row per input track.
+            // planes 0-6 the v1 semantics (measured f, measured
+            // sigma, peak amp, mode index, lifetime, fit points,
+            // drift); planes 7-9 the match columns (predicted f,
+            // predicted sigma, residual -- zeros in partials mode
+            // where measured IS the model)
             max::t_jit_matrix_info rin{};
             rin.type = max::_jit_sym_float64;
-            rin.planecount = 7;
+            rin.planecount = 10;
             rin.dimcount = 2;
             rin.dim[0] = tracks;
             rin.dim[1] = 1;
@@ -335,13 +1226,19 @@ public:
                 v[0] = r.freq;
                 v[1] = r.sigma;
                 v[2] = r.peak_amp;
-                v[3] = static_cast<double>(r.mode_index);
+                v[3] = static_cast<double>(report_mode_idx[static_cast<size_t>(c)]);
                 v[4] = static_cast<double>(r.lifetime);
                 v[5] = static_cast<double>(r.fit_points);
                 v[6] = r.freq_drift;
+                v[7] = report_pred_f[static_cast<size_t>(c)];
+                v[8] = report_pred_s[static_cast<size_t>(c)];
+                v[9] = report_resid[static_cast<size_t>(c)];
             }
 
-            // console summary: the fit at a glance
+            // ---- the `fit` status message (the routable
+            // dumpout bus; the informational console prints are
+            // gone -- the full parameterization rides the
+            // dumpfit dictionary) ----
             long n_fitted = 0, n_rejected = 0;
             for (const auto& r : rows) {
                 if (r.fitted)
@@ -349,20 +1246,53 @@ public:
                 else if (r.lifetime > 0)
                     ++n_rejected;
             }
-            cout << "modal_fit: " << n_modes << " modes of " << tracks
-                 << " tracks (" << n_fitted << " fitted, " << n_rejected
-                 << " rejected)";
-            if (n_modes > 0) {
+            if (!do_match || !mr) {
+                atoms m { atom(static_cast<double>(n_modes)),
+                          atom(static_cast<double>(n_fitted)),
+                          atom(static_cast<double>(n_rejected)) };
                 for (const auto& r : rows)
                     if (r.mode_index == 0) {
-                        const double t60 = (r.sigma > 0.0)
-                            ? std::log(1000.0) / r.sigma : 0.0;
-                        cout << ", fundamental " << r.freq << " Hz, T60 "
-                             << t60 << " s";
+                        m.push_back(atom(r.freq));
+                        m.push_back(atom((r.sigma > 0.0)
+                            ? std::log(1000.0) / r.sigma : 0.0));
                         break;
                     }
+                emit_status("fit", m);   // [route fit] -> the partials
+                                        // stream: <modes> <fitted>
+                                        // <rejected> [<f0> <t60>]
+            } else {
+                const mlmat::modal::match_result_t& r = *mr;
+                long claimed = 0;
+                for (long i = 0; i < tracks; ++i)
+                    if (report_claimed[static_cast<size_t>(i)])
+                        ++claimed;
+                // fit <family> <modes> <claimed> <score> -- the
+                // full parameterization (damping, the fitted
+                // free parameter) rides the dumpfit dictionary
+                atoms fam { atom(symbol(family_report)),
+                            atom(static_cast<double>(n_modes)),
+                            atom(static_cast<double>(claimed)),
+                            atom(r.score) };
+                emit_status("fit", fam);
             }
-            cout << endl;
+
+            // ---- store the last analysis (dumpfit is the only
+            // emission point; no auto-emit on the dumpout) ----
+            m_last_fits = fits;
+            m_last_best = best;
+            m_last_modes = n_modes;
+            if (!do_match) {
+                m_summary_modes = n_modes;
+                m_summary_f0 = 0.0;
+                m_summary_t60 = 0.0;
+                for (const auto& r : rows)
+                    if (r.mode_index == 0) {
+                        m_summary_f0 = r.freq;
+                        m_summary_t60 = (r.sigma > 0.0) ? std::log(1000.0) / r.sigma : 0.0;
+                        break;
+                    }
+                m_have_summary = true;
+            }
         }
 
     out:

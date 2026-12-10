@@ -1814,6 +1814,16 @@ private:
                  + " must be 2d (frequency, decay, mass).";
         }
         const size_t n = static_cast<size_t>(info.dim[0]);
+        // AN EMPTY MATRIX NEVER REPLACES A WORKING MODEL: a 0-mode
+        // params matrix published dead silence over the ringing
+        // bank (a modal_fit evaluation whose pinned structure sat
+        // far off the recording claimed nothing, emitted nothing,
+        // and "no matter what I do" silence was the result -- the
+        // user's report). reject it outright; the previous
+        // snapshot stands
+        if (n == 0)
+            return "modal matrix " + std::string(name->s_name)
+                 + " has 0 modes -- ignored, the previous model stands.";
         const bool is64 = (info.type == max::_jit_sym_float64);
         // plane 2 carries the modal masses (kg, published-shape
         // convention -- mlmat.modal_decompose's current output); a
@@ -1865,7 +1875,12 @@ private:
                 : static_cast<double>(reinterpret_cast<const float*>(cell)[3]);
             const double s0 = nd->freqs.empty() ? 0.0
                 : nd->sigmas[0] - loss0;
-            if (nd->freqs[0] > 0.0 && s0 > 0.0 && nd->masses[0] > 0.0)
+            // the empty() guard: freqs[0] used to be read
+            // UNCONDITIONALLY here -- on a 0-mode matrix it was
+            // an out-of-bounds read (latent, found by the
+            // modal_fit evaluation round)
+            if (!nd->freqs.empty() && nd->freqs[0] > 0.0 && s0 > 0.0
+                && !nd->masses.empty() && nd->masses[0] > 0.0)
                 m_reed_calib = 1.0 / (2.0 * s0 * nd->masses[0]);
         }
         // keep the shapes from the active snapshot (complete only when
@@ -1893,6 +1908,9 @@ private:
         // fills with (its loop also steps rows by position)
         const size_t n_modes = static_cast<size_t>(info.dim[0]);
         const size_t n_pos = static_cast<size_t>(info.dim[1]);
+        if (n_modes == 0)
+            return "shapes matrix " + std::string(name->s_name)
+                 + " has 0 modes -- ignored, the previous model stands.";
         const bool is64 = (info.type == max::_jit_sym_float64);
 
         auto nd = std::make_shared<ModalData>();

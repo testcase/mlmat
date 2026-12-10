@@ -64,6 +64,218 @@ static void fill_track(std::vector<double>& amps, std::vector<double>& freqs,
     }
 }
 
+
+// =========================================================================
+// v2: the structure match (the ladders, the search, the damping
+// fit, the claims, the pins) -- synthetic partials from the
+// CLOSED-FORM ladders with known answers
+
+static mlmat::modal::fit_track_t mrow(double f, double sigma, double amp = 1.0)
+{
+    mlmat::modal::fit_track_t r;
+    r.freq = f;
+    r.sigma = sigma;
+    r.peak_amp = amp;
+    r.fitted = true;
+    r.lifetime = 50;
+    r.fit_points = 30;
+    return r;
+}
+
+static void match_tests()
+{
+    using namespace mlmat::modal;
+    const double pi = 3.14159265358979323846;
+    (void)pi;
+
+    // the Euler roots: the classic values (Newton-refined)
+    check_close(euler_beta(true, 1), 4.7300407, 1.0e-4, "beta: free-free 1");
+    check_close(euler_beta(true, 2), 7.8532046, 1.0e-4, "beta: free-free 2");
+    check_close(euler_beta(false, 1), 1.8751041, 1.0e-4, "beta: cantilever 1");
+    check_close(euler_beta(false, 3), 7.8547574, 1.0e-4, "beta: cantilever 3");
+    // the bar ladder ratios: 1 : 2.756 : 5.404
+    {
+        const auto q = family_ladder(match_family::bar, 4);
+        check_close(q[1] / q[0], 2.756, 2.0e-3, "ladder: bar 2:1");
+        check_close(q[2] / q[0], 5.404, 2.0e-3, "ladder: bar 3:1");
+        const auto qs = family_ladder(match_family::tube_stopped, 3);
+        check_close(qs[1] / qs[0], 3.0, 1.0e-12, "ladder: stopped tube 2:1");
+    }
+
+    // a synthetic BAR: partials exactly on the ladder
+    {
+        const double f1 = 520.0;
+        const auto q = family_ladder(match_family::bar, 8);
+        std::vector<fit_track_t> rows;
+        const double z0 = 0.004;   // 0.4 percent of critical
+        for (size_t i = 0; i < 8; ++i) {
+            const double f = f1 * q[i];
+            rows.push_back(mrow(f, z0 * 2.0 * pi * f,
+                                1.0 / (1.0 + static_cast<double>(i))));
+        }
+        fit_config_t cfg;
+        match_result_t r = fit_structure(match_family::bar, rows,
+                                         structure_params_t{}, cfg);
+        check_close(r.f1, f1, 1.0e-6, "bar: f1 recovered");
+        check_close(r.damping_pct, 0.4, 1.0e-3, "bar: damping recovered");
+        long claimed = 0;
+        for (int c : r.claimed)
+            if (c >= 0)
+                ++claimed;
+        check(claimed == 8, "bar: all claimed");
+        for (size_t i = 0; i < 8; ++i)
+            check(r.claimed[i] == static_cast<int>(i), "bar: the right modes");
+        const double f1_check = evaluate_f1(match_family::bar, r.params);
+        check_close(f1_check, f1, 1.0e-6, "bar: youngs back-solved");
+        match_result_t rs = fit_structure(match_family::string, rows,
+                                          structure_params_t{}, cfg);
+        check(r.score < rs.score, "bar: beats the string on bar partials");
+    }
+
+    // a synthetic STRING: harmonic partials
+    {
+        const double f1 = 196.0;
+        std::vector<fit_track_t> rows;
+        for (size_t i = 0; i < 6; ++i)
+            rows.push_back(mrow(f1 * static_cast<double>(i + 1),
+                                2.0 * pi * 0.003 * f1 * static_cast<double>(i + 1),
+                                1.0 / (1.0 + static_cast<double>(i))));
+        fit_config_t cfg;
+        match_result_t rs = fit_structure(match_family::string, rows,
+                                          structure_params_t{}, cfg);
+        match_result_t rb = fit_structure(match_family::bar, rows,
+                                          structure_params_t{}, cfg);
+        check_close(rs.f1, f1, 1.0e-6, "string: f1 recovered");
+        check(rs.score < rb.score, "string: beats the bar on string partials");
+        const double f1_check = evaluate_f1(match_family::string, rs.params);
+        check_close(f1_check, f1, 1.0e-6, "string: tension back-solved");
+    }
+
+    // the damping least squares: KNOWN z0/alpha/beta over
+    // harmonic partials
+    {
+        const double f1 = 300.0;
+        const double z0 = 0.002, aa = 0.004, bb = 0.001;
+        std::vector<fit_track_t> rows;
+        for (size_t i = 0; i < 10; ++i) {
+            const double f = f1 * static_cast<double>(i + 1);
+            const double zeta = z0 + aa * (1000.0 / f) + bb * (f / 1000.0);
+            rows.push_back(mrow(f, zeta * 2.0 * pi * f, 1.0));
+        }
+        fit_config_t cfg;
+        match_result_t r = fit_structure(match_family::string, rows,
+                                         structure_params_t{}, cfg);
+        check_close(r.damping_pct, z0 * 100.0, 2.0e-3, "damping: z0");
+        check_close(r.dampalpha_pct, aa * 100.0, 5.0e-3, "damping: alpha");
+        check_close(r.dampbeta_pct, bb * 100.0, 5.0e-2, "damping: beta");
+    }
+
+    // the claim gate: a rogue partial off the ladder stays
+    // unclaimed (the hybrid boundary)
+    {
+        const double f1 = 400.0;
+        const auto q = family_ladder(match_family::rod, 6);
+        std::vector<fit_track_t> rows;
+        for (size_t i = 0; i < 6; ++i)
+            rows.push_back(mrow(f1 * q[i], 3.0, 1.0));
+        rows.push_back(mrow(f1 * 4.63, 5.0, 0.5));   // the rogue
+        fit_config_t cfg;
+        cfg.match_tolerance = 0.02;   // tight enough that the
+                                      // rogue sits outside
+        match_result_t r = fit_structure(match_family::rod, rows,
+                                         structure_params_t{}, cfg);
+        check(r.claimed[0] == 0 && r.claimed[5] == 5, "gate: ladder claimed");
+        check(r.claimed[6] == -1, "gate: rogue unclaimed");
+        check(std::fabs(r.residual[6]) > cfg.match_tolerance,
+              "gate: the rogue's residual reported");
+    }
+
+    // pins: the free parameter pinned moves the back-solve to
+    // its partner; both pinned is the evaluation mode
+    {
+        const double f1 = 500.0;
+        const auto q = family_ladder(match_family::bar, 5);
+        std::vector<fit_track_t> rows;
+        for (size_t i = 0; i < 5; ++i)
+            rows.push_back(mrow(f1 * q[i], 3.0, 1.0));
+        fit_config_t cfg;
+
+        structure_params_t pins;
+        pins.youngs = 1.97e11;
+        pins.youngs_pinned = true;
+        match_result_t r = fit_structure(match_family::bar, rows, pins, cfg);
+        check(std::fabs(r.params.length - 0.6) > 1.0e-6,
+              "pins: length moved (youngs pinned)");
+        check_close(r.f1, f1, 1.0e-6, "pins: f1 still fitted");
+        check_close(evaluate_f1(match_family::bar, r.params), f1, 1.0e-6,
+                    "pins: the pinned youngs holds");
+
+        structure_params_t both;
+        both.youngs = 1.97e11;
+        both.youngs_pinned = true;
+        both.length = 0.6;
+        both.length_pinned = true;
+        match_result_t re = fit_structure(match_family::bar, rows, both, cfg);
+        check(re.evaluated, "pins: both pinned = evaluation");
+        check_close(re.f1, evaluate_f1(match_family::bar, both), 1.0e-12,
+                    "pins: evaluated f1 is the parameter ladder");
+    }
+
+    // THE MARIMBA CASE (the field evidence that hardened the
+    // scoring): a maker-TUNED bar's partials sit at 1 : 4 : ~12
+    // -- the tuning breaks the homogeneous bar ladder, so the
+    // bar family must refuse honestly and the STRING family
+    // must claim all three (220 = mode 1, 880 = mode 4, 2600
+    // ~ mode 12). the first scoring let the bar find a
+    // spurious low-f1 basin claiming ladder modes 4, 10, 19
+    // (emitted as a 50 Hz soft bar: pitched low and flappy);
+    // the capped distance + the below-evidence MDL kill it
+    {
+        std::vector<fit_track_t> rows = { mrow(220.0, 4.0, 1.0),
+                                         mrow(880.0, 7.0, 0.5),
+                                         mrow(2600.0, 12.0, 0.25) };
+        fit_config_t cfg;
+        match_result_t rb = fit_structure(match_family::bar, rows,
+                                          structure_params_t{}, cfg);
+        match_result_t rs = fit_structure(match_family::string, rows,
+                                          structure_params_t{}, cfg);
+        check(rs.score < rb.score, "marimba: string beats bar");
+        check_close(rs.f1, 220.0, 5.0e-3, "marimba: string f1");
+        check(rs.claimed[0] == 0 && rs.claimed[1] == 3 && rs.claimed[2] == 11,
+              "marimba: string claims modes 1, 4, 12");
+        // no spurious low basin: the bar's fit stays anchored
+        // near the measured fundamental (its 880 partial is
+        // capped-unexplained, but the fit does not dive)
+        check(rb.f1 > 0.5 * 220.0, "marimba: no spurious bar basin");
+        // and the interior quiet modes are NOT penalized away:
+        // the string's score is small
+        check(rs.score < 5.0e-3, "marimba: sparse spectrum not over-penalized");
+    }
+
+    // the tube: odd harmonics pick the stopped variant
+    {
+        const double f1 = 233.0;
+        std::vector<fit_track_t> rows;
+        for (size_t i = 0; i < 5; ++i)
+            rows.push_back(mrow(f1 * (2.0 * static_cast<double>(i) + 1.0),
+                                2.0, 1.0));
+        fit_config_t cfg;
+        match_result_t ro = fit_structure(match_family::tube_open, rows,
+                                          structure_params_t{}, cfg);
+        match_result_t rst = fit_structure(match_family::tube_stopped, rows,
+                                           structure_params_t{}, cfg);
+        // an odd-harmonic recording is honestly TIED between the
+        // stopped tube and an open tube that simply was not
+        // excited at its even modes -- the ranking reports the
+        // tie (the MDL tie-break in ladder_score does not
+        // separate them: both imply the same mode indices)
+        check(rst.score <= ro.score + 1.0e-6, "tube: stopped at least ties open");
+        check_close(rst.f1, f1, 1.0e-6, "tube: stopped f1 recovered");
+        check_close(ro.f1, f1, 1.0e-6, "tube: open f1 recovered (the tie)");
+    }
+}
+
+
 int main()
 {
     const double sr = 48000.0;
@@ -259,6 +471,8 @@ int main()
             check_close(r.sigma, ss[found], 1.0e-6, "multi: decay rate");
         }
     }
+
+    match_tests();
 
     if (g_failures == 0) {
         std::printf("modal_fit: all checks passed\n");
