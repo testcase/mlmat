@@ -120,7 +120,7 @@
       167.0,
       22.0
      ],
-     "text": "mlmat.modal~ @pickpos 0.05"
+     "text": "mlmat.modal~"
     }
    },
    {
@@ -261,6 +261,42 @@
       33.0
      ],
      "text": "steel guitar string: 0.65 m, 80 N, 0.010-inch wire; pickpos 0.05 = bridge pickup (its natural comb: the 20th partial nulled)"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-lb",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      40.0,
+      20.0,
+      60.0,
+      22.0
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "loadbang"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      520.0,
+      20.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "pickup 1 pos 0.05 0.5"
     }
    }
   ],
@@ -409,6 +445,30 @@
      ],
      "source": [
       "obj-pluck1",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-pickmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-state",
       0
      ]
     }

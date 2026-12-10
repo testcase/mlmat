@@ -68,7 +68,7 @@
       560,
       22
      ],
-     "text": "mlmat.modal~ @pickpos 0.03 @gain 1",
+     "text": "mlmat.modal~ 1",
      "numinlets": 3,
      "numoutlets": 2,
      "outlettype": [
@@ -107,7 +107,7 @@
       560,
       22
      ],
-     "text": "mlmat.modal~ @strikepos 0.5 0.85 @pickpos 0.3 0.3 @gain 300",
+     "text": "mlmat.modal~ @strikepos 0.5 0.85 @gain 300",
      "numinlets": 3,
      "numoutlets": 2,
      "outlettype": [
@@ -299,6 +299,60 @@
      "text": "Body coupling: the string's bridge pickup drives a wood-damped plate body through its force inlet -- the string gains the body's resonances. The coupling slider is the bridge coefficient; the body's strike position is where the bridge sits. For true bidirectional coupling, add the back-path (body pickup -> another *~ -> the string's force inlet) and keep the loop gain below 1.",
      "numinlets": 1,
      "numoutlets": 0
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-lb",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      40.0,
+      20.0,
+      60.0,
+      22.0
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "loadbang"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      520.0,
+      20.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "pickup 1 pos 0.03 0.5"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      520.0,
+      20.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "pickup 1 pos 0.3 0.3"
     }
    }
   ],
@@ -504,6 +558,54 @@
      "destination": [
       "obj-dac",
       1
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-pickmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal1",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-state",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-pickmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal2",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-state",
+      0
      ]
     }
    }

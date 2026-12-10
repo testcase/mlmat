@@ -9,7 +9,7 @@
             "modernui": 1
         },
         "classnamespace": "box",
-        "rect": [ 707.0, 506.0, 1000.0, 900.0 ],
+        "rect": [ 221.0, 188.0, 1000.0, 900.0 ],
         "bottomtoolbarpinned": 1,
         "description": "mlmat.modal circular membrane test",
         "digest": "A round drum head struck at 2D positions: the Bessel spectrum.",
@@ -31,8 +31,8 @@
                     "id": "obj-modal",
                     "maxclass": "newobj",
                     "numinlets": 3,
-                    "numoutlets": 1,
-                    "outlettype": [ "signal" ],
+                    "numoutlets": 2,
+                    "outlettype": [ "signal", "anything" ],
                     "patching_rect": [ 481.0, 319.0, 100.0, 22.0 ],
                     "text": "mlmat.modal~"
                 }
@@ -145,8 +145,8 @@
                     "numinlets": 2,
                     "numoutlets": 1,
                     "outlettype": [ "" ],
-                    "patching_rect": [ 400.0, 410.0, 120.0, 22.0 ],
-                    "text": "strikepos 0.3 $1"
+                    "patching_rect": [ 400.0, 410.0, 104.0, 22.0 ],
+                    "text": "input 1 pos 0.3 $1"
                 }
             },
             {
@@ -177,7 +177,7 @@
                     "maxclass": "comment",
                     "numinlets": 1,
                     "numoutlets": 0,
-                    "patching_rect": [ 40.0, 340.0, 460.0, 33.0 ],
+                    "patching_rect": [ 40.0, 340.0, 463.0, 33.0 ],
                     "text": "0.2 m mylar head, ~171 Hz fundamental; strike dead center (x 0.5 y 0.5) and only the axisymmetric modes ring; off-center adds the circular harmonics"
                 }
             },

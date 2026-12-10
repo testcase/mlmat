@@ -53,8 +53,8 @@
                     "id": "obj-modal",
                     "maxclass": "newobj",
                     "numinlets": 3,
-                    "numoutlets": 1,
-                    "outlettype": [ "signal" ],
+                    "numoutlets": 2,
+                    "outlettype": [ "signal", "anything" ],
                     "patching_rect": [ 640.0, 190.0, 100.0, 22.0 ],
                     "text": "mlmat.modal~"
                 }
@@ -167,8 +167,8 @@
                     "numinlets": 1,
                     "numoutlets": 1,
                     "outlettype": [ "" ],
-                    "patching_rect": [ 300.0, 392.0, 104.0, 22.0 ],
-                    "text": "prepend strikepos"
+                    "patching_rect": [ 208.5, 479.0, 115.0, 22.0 ],
+                    "text": "prepend input 1 pos"
                 }
             },
             {

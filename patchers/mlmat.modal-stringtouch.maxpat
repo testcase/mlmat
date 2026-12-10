@@ -55,7 +55,7 @@
       167.0,
       22.0
      ],
-     "text": "mlmat.modal~ @pickpos 0.05"
+     "text": "mlmat.modal~"
     }
    },
    {
@@ -266,6 +266,42 @@
      ],
      "text": "pluck, then press: 0.5 chokes the fundamental (2nd harmonic rings), 0.333 the 3rd -- slide for flageolets; 0 pressure lifts the finger"
     }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-lb",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      40.0,
+      20.0,
+      60.0,
+      22.0
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "loadbang"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      520.0,
+      20.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "pickup 1 pos 0.05 0.5"
+    }
    }
   ],
   "lines": [
@@ -411,6 +447,30 @@
      ],
      "source": [
       "obj-tpos",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-pickmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-state",
       0
      ]
     }

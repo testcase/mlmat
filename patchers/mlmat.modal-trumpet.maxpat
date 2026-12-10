@@ -55,7 +55,7 @@
       50.0,
       35.0
      ],
-     "text": "ex1stiff 1000."
+     "text": "ex 1 stiff 1000."
     }
    },
    {
@@ -74,7 +74,7 @@
       50.0,
       62.0
      ],
-     "text": "ex1pressure 2.936034"
+     "text": "ex 1 pressure 2.936034"
     }
    },
    {
@@ -278,7 +278,7 @@
       815.0,
       22.0
      ],
-     "text": "mlmat.modal~ 2 @pickpos 0.3 @pickpos2 0.7 @gain 0.05 @ex1type lips @ex1pos 0.5 @ex1stiff 480 @ex1pressure 2 @ex1mass 0.1 @ex1damp 0.03"
+     "text": "mlmat.modal~ 2 @gain 0.05 @exciters lips"
     }
    },
    {
@@ -386,7 +386,7 @@
       150.0,
       22.0
      ],
-     "text": "ex1stiff $1"
+     "text": "ex 1 stiff $1"
     }
    },
    {
@@ -440,7 +440,7 @@
       150.0,
       22.0
      ],
-     "text": "ex1pressure $1"
+     "text": "ex 1 pressure $1"
     }
    },
    {
@@ -550,6 +550,42 @@
       ""
      ],
      "text": "set $1"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-exmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      100.0,
+      40.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "ex 1 pos 0.5, ex 1 stiff 480, ex 1 pressure 2, ex 1 mass 0.1, ex 1 damp 0.03"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      520.0,
+      20.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "pickup 1 pos 0.3 0.5, pickup 2 pos 0.7 0.5"
     }
    }
   ],
@@ -880,6 +916,54 @@
      ],
      "source": [
       "obj-init-p-pre",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-exmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-state",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-pickmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-state",
       0
      ]
     }

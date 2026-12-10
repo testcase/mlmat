@@ -35,7 +35,7 @@
       50.0,
       35.0
      ],
-     "text": "ex1speed 0."
+     "text": "ex 1 speed 0."
     }
    },
    {
@@ -108,7 +108,7 @@
       728.0,
       22.0
      ],
-     "text": "mlmat.modal~ 2 @pickpos 0.1 0.7 @pickpos2 0.7 0.2 @gain 10000 @ex1type bow @ex1speed 0.05 @ex1pressure 60 @ex1pos 0.3 0.3"
+     "text": "mlmat.modal~ 2 @gain 10000 @exciters bow"
     }
    },
    {
@@ -238,7 +238,7 @@
       140.0,
       22.0
      ],
-     "text": "ex1pos $1 $2"
+     "text": "ex 1 pos $1 $2"
     }
    },
    {
@@ -322,7 +322,7 @@
       140.0,
       22.0
      ],
-     "text": "ex1speed $1"
+     "text": "ex 1 speed $1"
     }
    },
    {
@@ -375,7 +375,7 @@
       140.0,
       22.0
      ],
-     "text": "ex1pressure $1"
+     "text": "ex 1 pressure $1"
     }
    },
    {
@@ -410,6 +410,60 @@
       284.0,
       22.0
      ]
+    }
+   },
+   {
+    "box": {
+     "id": "obj-exmigrate-lb",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      40.0,
+      40.0,
+      60.0,
+      22.0
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "loadbang"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-exmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      100.0,
+      40.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "ex 1 speed 0.05, ex 1 pressure 60, ex 1 pos 0.3"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      520.0,
+      20.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "pickup 1 pos 0.1 0.7, pickup 2 pos 0.7 0.2"
     }
    }
   ],
@@ -630,6 +684,54 @@
      ],
      "source": [
       "obj-s-y",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-exmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-state",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-pickmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-state",
       0
      ]
     }

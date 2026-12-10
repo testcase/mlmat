@@ -10,403 +10,436 @@
   },
   "classnamespace": "box",
   "rect": [
-   100.0,
-   100.0,
+   665.0,
+   422.0,
    1100.0,
    800.0
   ],
   "bottomtoolbarpinned": 1,
   "description": "mlmat.modal disturb test",
   "digest": "A plucked string rattling between barriers.",
-  "autosave": 0,
   "boxes": [
    {
     "box": {
-     "maxclass": "button",
      "id": "obj-bang",
-     "patching_rect": [
-      40,
-      60,
-      24,
-      24
-     ],
+     "maxclass": "button",
      "numinlets": 1,
      "numoutlets": 1,
      "outlettype": [
       "bang"
      ],
-     "parameter_enable": 0
+     "parameter_enable": 0,
+     "patching_rect": [
+      40.0,
+      60.0,
+      24.0,
+      24.0
+     ]
     }
    },
    {
     "box": {
-     "maxclass": "newobj",
      "id": "obj-dec",
-     "patching_rect": [
-      40,
-      100,
-      560,
-      22
-     ],
-     "text": "mlmat.modal_decompose @structure string @length 0.65 @tension 300 @density 7850 @area 0.785 @inertia 0.049 @count 24 @damping 0.15 @dampbeta 0.3",
+     "linecount": 2,
+     "maxclass": "newobj",
      "numinlets": 1,
      "numoutlets": 3,
      "outlettype": [
       "jit_matrix",
       "jit_matrix",
       ""
-     ]
+     ],
+     "patching_rect": [
+      40.0,
+      100.0,
+      560.0,
+      35.0
+     ],
+     "text": "mlmat.modal_decompose @structure string @length 0.65 @tension 300 @density 7850 @area 0.785 @inertia 0.049 @count 24 @damping 0.15 @dampbeta 0.3"
     }
    },
    {
     "box": {
-     "maxclass": "newobj",
      "id": "obj-modal",
-     "patching_rect": [
-      40,
-      160,
-      560,
-      22
-     ],
-     "text": "mlmat.modal~ @pickpos 0.05 @gain 200 @ex1type disturb2 @ex1dist 0.5 @ex1stiff 50 @ex1damp 2 @ex1pos 0.3",
+     "maxclass": "newobj",
      "numinlets": 3,
      "numoutlets": 2,
      "outlettype": [
       "signal",
-      "signal"
-     ]
+      "anything"
+     ],
+     "patching_rect": [
+      40.0,
+      160.0,
+      560.0,
+      22.0
+     ],
+     "text": "mlmat.modal~ 200 @exciters disturb2"
     }
    },
    {
     "box": {
-     "maxclass": "newobj",
      "id": "obj-dac",
-     "patching_rect": [
-      500,
-      620,
-      60,
-      22
-     ],
-     "text": "ezdac~",
+     "maxclass": "ezdac~",
      "numinlets": 2,
      "numoutlets": 0,
-     "outlettype": []
+     "patching_rect": [
+      500.0,
+      620.0,
+      45.0,
+      45.0
+     ]
     }
    },
    {
     "box": {
-     "maxclass": "comment",
      "id": "obj-lbl",
-     "patching_rect": [
-      40,
-      20,
-      700,
-      44
-     ],
-     "text": "The buzz: a plucked string swinging between two barriers at +/- ex1dist off its rest plane -- the sitar/tanpura jawari in steady state. A wider gap lets the string ring free before the rattle starts.",
+     "linecount": 2,
+     "maxclass": "comment",
      "numinlets": 1,
-     "numoutlets": 0
+     "numoutlets": 0,
+     "patching_rect": [
+      40.0,
+      20.0,
+      700.0,
+      33.0
+     ],
+     "text": "The buzz: a plucked string swinging between two barriers at +/- ex1dist off its rest plane -- the sitar/tanpura jawari in steady state. A wider gap lets the string ring free before the rattle starts."
     }
    },
    {
     "box": {
-     "maxclass": "newobj",
      "id": "obj-gain",
-     "patching_rect": [
-      300,
-      520,
-      70,
-      22
-     ],
-     "text": "gain~",
+     "maxclass": "gain~",
+     "multichannelvariant": 0,
      "numinlets": 1,
-     "numoutlets": 1,
+     "numoutlets": 2,
      "outlettype": [
-      "signal"
+      "signal",
+      ""
+     ],
+     "parameter_enable": 0,
+     "patching_rect": [
+      300.0,
+      520.0,
+      22.0,
+      140.0
      ]
     }
    },
    {
     "box": {
-     "maxclass": "button",
      "id": "obj-eb0",
-     "patching_rect": [
-      40,
-      230,
-      24,
-      24
-     ],
-     "numinlets": 1,
-     "numoutlets": 1,
-     "outlettype": [
-      "bang"
-     ],
-     "parameter_enable": 0
-    }
-   },
-   {
-    "box": {
-     "maxclass": "message",
-     "id": "obj-em0",
-     "patching_rect": [
-      76,
-      230,
-      150,
-      22
-     ],
-     "text": "pluck 0.66 0.003",
-     "numinlets": 1,
-     "numoutlets": 1,
-     "outlettype": [
-      ""
-     ]
-    }
-   },
-   {
-    "box": {
      "maxclass": "button",
-     "id": "obj-eb1",
-     "patching_rect": [
-      40,
-      264,
-      24,
-      24
-     ],
      "numinlets": 1,
      "numoutlets": 1,
      "outlettype": [
       "bang"
      ],
-     "parameter_enable": 0
-    }
-   },
-   {
-    "box": {
-     "maxclass": "message",
-     "id": "obj-em1",
+     "parameter_enable": 0,
      "patching_rect": [
-      76,
-      264,
-      150,
-      22
-     ],
-     "text": "pluck 0.66 0.008",
-     "numinlets": 1,
-     "numoutlets": 1,
-     "outlettype": [
-      ""
+      40.0,
+      230.0,
+      24.0,
+      24.0
      ]
     }
    },
    {
     "box": {
-     "maxclass": "slider",
-     "id": "obj-s-ex1dist",
-     "patching_rect": [
-      300,
-      230,
-      160,
-      24
+     "id": "obj-em0",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
      ],
+     "patching_rect": [
+      76.0,
+      230.0,
+      150.0,
+      22.0
+     ],
+     "text": "pluck 0.66 0.003"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-eb1",
+     "maxclass": "button",
      "numinlets": 1,
      "numoutlets": 1,
      "outlettype": [
-      "float"
+      "bang"
      ],
+     "parameter_enable": 0,
+     "patching_rect": [
+      40.0,
+      264.0,
+      24.0,
+      24.0
+     ]
+    }
+   },
+   {
+    "box": {
+     "id": "obj-em1",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      76.0,
+      264.0,
+      150.0,
+      22.0
+     ],
+     "text": "pluck 0.66 0.008"
+    }
+   },
+   {
+    "box": {
      "floatoutput": 1,
+     "id": "obj-s-ex1dist",
+     "maxclass": "slider",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "parameter_enable": 0,
+     "patching_rect": [
+      300.0,
+      230.0,
+      160.0,
+      24.0
+     ],
      "size": 5.0
     }
    },
    {
     "box": {
-     "maxclass": "message",
      "id": "obj-m-ex1dist",
-     "patching_rect": [
-      300,
-      260,
-      160,
-      22
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
      ],
-     "text": "ex1dist $1",
+     "patching_rect": [
+      300.0,
+      260.0,
+      160.0,
+      22.0
+     ],
+     "text": "ex 1 dist $1"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-l-dist",
+     "maxclass": "comment",
+     "numinlets": 1,
+     "numoutlets": 0,
+     "patching_rect": [
+      300.0,
+      210.0,
+      160.0,
+      20.0
+     ],
+     "text": "barrier gap (m)"
+    }
+   },
+   {
+    "box": {
+     "floatoutput": 1,
+     "id": "obj-s-ex1pos",
+     "maxclass": "slider",
      "numinlets": 1,
      "numoutlets": 1,
      "outlettype": [
       ""
-     ]
-    }
-   },
-   {
-    "box": {
-     "maxclass": "comment",
-     "id": "obj-l-dist",
+     ],
+     "parameter_enable": 0,
      "patching_rect": [
-      300,
-      210,
-      160,
-      15
+      500.0,
+      230.0,
+      160.0,
+      24.0
      ],
-     "text": "barrier gap (m)",
-     "numinlets": 1,
-     "numoutlets": 0
-    }
-   },
-   {
-    "box": {
-     "maxclass": "slider",
-     "id": "obj-s-ex1pos",
-     "patching_rect": [
-      500,
-      230,
-      160,
-      24
-     ],
-     "numinlets": 1,
-     "numoutlets": 1,
-     "outlettype": [
-      "float"
-     ],
-     "floatoutput": 1,
      "size": 1.0
     }
    },
    {
     "box": {
-     "maxclass": "message",
      "id": "obj-m-ex1pos",
-     "patching_rect": [
-      500,
-      260,
-      160,
-      22
-     ],
-     "text": "ex1pos $1",
-     "numinlets": 1,
+     "maxclass": "message",
+     "numinlets": 2,
      "numoutlets": 1,
      "outlettype": [
       ""
-     ]
+     ],
+     "patching_rect": [
+      500.0,
+      260.0,
+      160.0,
+      22.0
+     ],
+     "text": "ex 1 pos $1"
     }
    },
    {
     "box": {
-     "maxclass": "comment",
      "id": "obj-l-pos3",
-     "patching_rect": [
-      500,
-      210,
-      160,
-      15
-     ],
-     "text": "barrier position",
+     "maxclass": "comment",
      "numinlets": 1,
-     "numoutlets": 0
+     "numoutlets": 0,
+     "patching_rect": [
+      500.0,
+      210.0,
+      160.0,
+      20.0
+     ],
+     "text": "barrier position"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-exmigrate-lb",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      "bang"
+     ],
+     "patching_rect": [
+      40.0,
+      40.0,
+      60.0,
+      22.0
+     ],
+     "text": "loadbang"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-exmigrate-state",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      100.0,
+      40.0,
+      400.0,
+      22.0
+     ],
+     "text": "ex 1 dist 0.5, ex 1 stiff 50, ex 1 damp 2, ex 1 pos 0.3"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      520.0,
+      20.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "pickup 1 pos 0.05 0.5"
     }
    }
   ],
   "lines": [
    {
     "patchline": {
+     "destination": [
+      "obj-dec",
+      0
+     ],
      "source": [
       "obj-bang",
       0
-     ],
-     "destination": [
-      "obj-dec",
-      0
      ]
     }
    },
    {
     "patchline": {
-     "source": [
-      "obj-dec",
-      1
-     ],
      "destination": [
       "obj-modal",
       2
+     ],
+     "source": [
+      "obj-dec",
+      1
      ]
     }
    },
    {
     "patchline": {
+     "destination": [
+      "obj-modal",
+      1
+     ],
      "source": [
       "obj-dec",
       0
-     ],
-     "destination": [
-      "obj-modal",
-      1
      ]
     }
    },
    {
     "patchline": {
-     "source": [
-      "obj-modal",
+     "destination": [
+      "obj-em0",
       0
      ],
-     "destination": [
-      "obj-gain",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "obj-gain",
-      0
-     ],
-     "destination": [
-      "obj-dac",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
-     "source": [
-      "obj-gain",
-      0
-     ],
-     "destination": [
-      "obj-dac",
-      1
-     ]
-    }
-   },
-   {
-    "patchline": {
      "source": [
       "obj-eb0",
       0
-     ],
-     "destination": [
-      "obj-em0",
-      0
      ]
     }
    },
    {
     "patchline": {
-     "source": [
-      "obj-em0",
+     "destination": [
+      "obj-em1",
       0
      ],
-     "destination": [
-      "obj-modal",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
      "source": [
       "obj-eb1",
       0
-     ],
+     ]
+    }
+   },
+   {
+    "patchline": {
      "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-em0",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
       "obj-em1",
       0
      ]
@@ -414,11 +447,85 @@
    },
    {
     "patchline": {
-     "source": [
-      "obj-em1",
+     "destination": [
+      "obj-exmigrate-state",
       0
      ],
+     "source": [
+      "obj-exmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
      "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-state",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-dac",
+      1
+     ],
+     "order": 0,
+     "source": [
+      "obj-gain",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-dac",
+      0
+     ],
+     "order": 1,
+     "source": [
+      "obj-gain",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-m-ex1dist",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-m-ex1pos",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-gain",
+      0
+     ],
+     "source": [
       "obj-modal",
       0
      ]
@@ -426,52 +533,53 @@
    },
    {
     "patchline": {
+     "destination": [
+      "obj-m-ex1dist",
+      0
+     ],
      "source": [
       "obj-s-ex1dist",
       0
-     ],
-     "destination": [
-      "obj-m-ex1dist",
-      0
      ]
     }
    },
    {
     "patchline": {
-     "source": [
-      "obj-m-ex1dist",
+     "destination": [
+      "obj-m-ex1pos",
       0
      ],
-     "destination": [
-      "obj-modal",
-      0
-     ]
-    }
-   },
-   {
-    "patchline": {
      "source": [
       "obj-s-ex1pos",
       0
-     ],
+     ]
+    }
+   },
+   {
+    "patchline": {
      "destination": [
-      "obj-m-ex1pos",
+      "obj-pickmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-lb",
       0
      ]
     }
    },
    {
     "patchline": {
-     "source": [
-      "obj-m-ex1pos",
-      0
-     ],
      "destination": [
       "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-state",
       0
      ]
     }
    }
-  ]
+  ],
+  "autosave": 0
  }
 }

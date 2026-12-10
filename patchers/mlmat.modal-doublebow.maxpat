@@ -68,7 +68,7 @@
       560,
       22
      ],
-     "text": "mlmat.modal~ 3 @pickpos 0.05 @pickpos2 0.3 @gain 10000 @ex1type bow @ex1speed 0.05 @ex1pressure 0.3 @ex1pos 0.3 @ex2type bow @ex2pos 0.72 0.5 @ex2speed 0.05 @ex2pressure 0.5",
+     "text": "mlmat.modal~ 3 @gain 10000 @exciters \"bow bow\"",
      "numinlets": 3,
      "numoutlets": 3,
      "outlettype": [
@@ -347,9 +347,63 @@
       820,
       60
      ],
-     "text": "The double bow: TWO bows on one string -- object 1 at 0.3 (@ex1type bow in the box), object 2 at 0.72 (@ex2type bow, also in the box -- the four contact objects are identical attribute families, ex1* through ex4*). Three pickups: the bridge, under each bow (pickup 3 is placed by the message). Sliders drive object 2's speed/pressure/position through the ex message.",
+     "text": "The double bow: TWO bows on one string -- object 1 at 0.3 (@exciters bow), object 2 at 0.72 (the second bow via @exciters -- the exciters are a list (@exciters), each configured by the ex message). Three pickups: the bridge, under each bow (pickup 3 is placed by the message). Sliders drive object 2's speed/pressure/position through the ex message.",
      "numinlets": 1,
      "numoutlets": 0
+    }
+   },
+   {
+    "box": {
+     "id": "obj-exmigrate-lb",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      40.0,
+      40.0,
+      60.0,
+      22.0
+     ],
+     "outlettype": [
+      "bang"
+     ],
+     "text": "loadbang"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-exmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      100.0,
+      40.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "ex 1 speed 0.05, ex 1 pressure 0.3, ex 1 pos 0.3, ex 2 pos 0.72, ex 2 speed 0.05, ex 2 pressure 0.5"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      520.0,
+      20.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "pickup 1 pos 0.05 0.5, pickup 2 pos 0.3 0.5"
     }
    }
   ],
@@ -578,6 +632,54 @@
      ],
      "destination": [
       "obj-modal",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-exmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-state",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-pickmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-state",
       0
      ]
     }

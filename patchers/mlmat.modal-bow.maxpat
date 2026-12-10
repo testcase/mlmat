@@ -63,10 +63,11 @@
      "id": "obj-modal",
      "maxclass": "newobj",
      "numinlets": 3,
-     "numoutlets": 2,
+     "numoutlets": 3,
      "outlettype": [
       "signal",
-      "signal"
+      "signal",
+      "anything"
      ],
      "patching_rect": [
       40.0,
@@ -74,7 +75,7 @@
       671.0,
       22.0
      ],
-     "text": "mlmat.modal~ 2 @pickpos 0.05 @pickpos2 0.95 @gain 20000 @ex1type bow @ex1speed 0.05 @ex1pressure 0.3 @ex1pos 0.3"
+     "text": "mlmat.modal~ 2 @gain 20000 @exciters bow"
     }
    },
    {
@@ -101,7 +102,7 @@
      "patching_rect": [
       40.0,
       20.0,
-      700.0,
+      703.0,
       33.0
      ],
      "text": "The bowed string -- Helmholtz stick-slip, the first self-oscillating sound in the package. Two bridge-side pickups in stereo. Pressure too low and it never sticks; too high and it drags the string along without slipping; speed sets the brightness and attack."
@@ -182,7 +183,7 @@
       160.0,
       22.0
      ],
-     "text": "ex1speed $1"
+     "text": "ex 1 speed $1"
     }
    },
    {
@@ -235,7 +236,7 @@
       160.0,
       22.0
      ],
-     "text": "ex1pressure $1"
+     "text": "ex 1 pressure $1"
     }
    },
    {
@@ -288,7 +289,7 @@
       160.0,
       22.0
      ],
-     "text": "ex1pos $1"
+     "text": "ex 1 pos $1"
     }
    },
    {
@@ -323,6 +324,60 @@
       150.0,
       22.0
      ]
+    }
+   },
+   {
+    "box": {
+     "id": "obj-exmigrate-lb",
+     "maxclass": "newobj",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      "bang"
+     ],
+     "patching_rect": [
+      40.0,
+      40.0,
+      60.0,
+      22.0
+     ],
+     "text": "loadbang"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-exmigrate-state",
+     "maxclass": "message",
+     "numinlets": 2,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      100.0,
+      40.0,
+      400.0,
+      22.0
+     ],
+     "text": "ex 1 speed 0.05, ex 1 pressure 0.3, ex 1 pos 0.3"
+    }
+   },
+   {
+    "box": {
+     "id": "obj-pickmigrate-state",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "patching_rect": [
+      520.0,
+      20.0,
+      400.0,
+      22.0
+     ],
+     "outlettype": [
+      ""
+     ],
+     "text": "pickup 1 pos 0.05 0.5, pickup 2 pos 0.95 0.5"
     }
    }
   ],
@@ -371,6 +426,30 @@
      ],
      "source": [
       "obj-dec",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-exmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-state",
       0
      ]
     }
@@ -491,6 +570,30 @@
      ],
      "source": [
       "obj-s-ex1speed",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-pickmigrate-state",
+      0
+     ],
+     "source": [
+      "obj-exmigrate-lb",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "destination": [
+      "obj-modal",
+      0
+     ],
+     "source": [
+      "obj-pickmigrate-state",
       0
      ]
     }
