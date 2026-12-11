@@ -13,6 +13,17 @@
 ///     the Inspector show a popup menu for the attribute
 ///   * the class discussion (the MIN_DISCUSSION macro in
 ///     shared/mlmat.hpp) as a <discussion> element
+///   * INJECTED attribute entries for C-declared attributes the
+///     min layer cannot host (mlmat.modal~'s @exciters -- the
+///     symbol-LIST attribute declared with the max C API via
+///     attr_offset_new; min's attribute map does not contain it,
+///     so stock generation emits nothing). the object supplies
+///     its metadata via the c_attributes() static -- name, type,
+///     digest and description -- and the docgen's main passes
+///     them to the extended doc_enhance() overload, which writes
+///     a standard <attribute> block into the page's
+///     <attributelist>: indistinguishable from the min-native
+///     entries in the table
 ///
 /// Everything here consumes public min-api APIs only:
 /// instance.attributes(), attribute_base::default_string(),
@@ -44,6 +55,75 @@ std::string doc_get_discussion()
         return c74::min::doc_format(min_class_type::class_discussion);
     }
     return {};
+}
+
+// ---------------------------------------------------------------------------
+// C-declared attributes (the @exciters pattern: declared with the
+// max C API's attr_offset_new because min's template layer cannot
+// host a symbol LIST -- see the object sources and AGENTS.md)
+// ---------------------------------------------------------------------------
+
+/// one C-declared attribute's reference-page metadata. the OBJECT
+/// owns its documentation: a static c_attributes() on the class
+/// returns these, and the docgen's main forwards them to the
+/// extended doc_enhance() overload
+struct c_attribute_t {
+    std::string name;
+    std::string type;         ///< the max datatype ("symbol", ...)
+    std::string digest;       ///< the one-line digest (no markup)
+    std::string description;  ///< the full description (no markup)
+};
+
+// the standard enhancement pass (defined below -- the extended
+// overload's body calls it, so it must be declared first: template
+// two-phase lookup only sees what is visible at the definition)
+template <class min_class_type>
+void doc_enhance(const min_class_type& instance, const std::string& refpage_fullpath);
+
+/// doc_enhance() overload that also injects C-declared attributes
+/// into the page's <attributelist>. the injected blocks match the
+/// stock generator's format exactly (digest + description, the
+/// digest = the first sentence of the description)
+template <class min_class_type>
+void doc_enhance(const min_class_type& instance, const std::string& refpage_fullpath,
+                 const std::vector<c_attribute_t>& c_attributes)
+{
+    // run the standard enhancement pass first
+    doc_enhance(instance, refpage_fullpath);
+
+    if (c_attributes.empty()) {
+        return;
+    }
+    std::ifstream in(refpage_fullpath);
+    if (!in) {
+        return;
+    }
+    std::stringstream buf;
+    buf << in.rdbuf();
+    in.close();
+    std::string page = buf.str();
+    if (page.empty()) {
+        return;
+    }
+
+    // the injection point: inside the <attributelist>, after the
+    // last stock attribute (before </attributelist>)
+    const size_t close = page.rfind("</attributelist>");
+    if (close == std::string::npos) {
+        return;
+    }
+    std::stringstream blocks;
+    for (const auto& a : c_attributes) {
+        blocks << "\t\t<attribute name='" << a.name << "' get='1' set='1' type='"
+               << a.type << "' >" << std::endl;
+        blocks << "\t\t\t<digest>" << a.digest << "</digest>" << std::endl;
+        blocks << "\t\t\t<description>" << a.description << "</description>" << std::endl;
+        blocks << "\t\t</attribute>" << std::endl << std::endl;
+    }
+    page.insert(close, blocks.str());
+
+    std::ofstream out(refpage_fullpath);
+    out << page;
 }
 
 // ---------------------------------------------------------------------------

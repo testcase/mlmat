@@ -79,7 +79,27 @@ public:
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED       { "mlmat.spectral_peaks, mlmat.buffer_stft, mlmat.modal~, mlmat.modal_decompose" };
 
-    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be stable trajectories, one partial each, or the fits mix partials). This object fits each trajectory's ring-down and speaks mlmat.modal~'s matrix format directly: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording becomes a playable model. The fit per partial is the classic decaying-sinusoid identification: the decay rate is the negative slope of the natural log of the amplitude against time over the ring-down, starting after the partial's peak frame (the excitation bleed of the attack would corrupt the slope) and stopping at the fit floor (a noise plateau would flatten it) -- the same envelope convention mlmat.modal~ consumes, so the slope is the parameter. Set fftsize and overlap to match the analysis: the frame spacing is fftsize divided by overlap, and it converts slopes to rates per second. The gates: min_lifetime rejects window sidelobes and tracking glitches, max_freq_drift rejects wandering tracks (beating pairs -- two unresolved close modes amplitude-modulating as one -- and smeared noise peaks), merge_hz collapses track re-births (a partial that vanished and was re-born lands in a new column; the louder survivor wins), and max_modes keeps the loudest survivors. Outlet 2 is the fit report, one row per input track: the measured frequency, the measured decay rate, the peak amplitude, the mode index in outlet 0 (-1 if the track was not emitted), the lifetime, the fit points and the frequency drift -- plottable with jit.cellblock or jit.plot, so the fit quality is visible track by track. The honest limits: a recording carries no mode shapes and no modal masses, so outlet 1 emits a CONSTANT shape matrix -- every pickup and input position reads the same gain, the model is a bank of resonators (the wind exciters run at nominal calibration on the 2-plane parameters) -- and the decay fit needs a ring-down, so the source must be an impulsive strike or pluck, not a sustained bow or breath. Structure matching is the default: the structure attribute auto fits every line family and emits the best (set bar, beam, string, rod or tube to insist on one). Each family is a ONE-SCALAR frequency ladder (a bar is 1 : 2.756 : 5.404, a beam 1 : 6.266 : 17.55, a string harmonic, a stopped tube odd-harmonic) against the partials, fits the damping (the same constant-ratio plus Rayleigh model the decompose uses, recovered by a linear least squares), and emits a REAL solve of the package's own physics -- physical frequencies with the fitted damping, real modal masses, real mode shapes, so pickups, exciters, the touch and the Mass object all work spatially on your recording. The dumpout is a routable status bus: after every analysis a fit message (fit family-name modes claimed score; partials mode: fit modes fitted rejected fundamental t60), when a model dictionary emits a model message, and dumpfit's dictionary -- so [route fit model dictionary] separates the streams. The informational console prints are gone (errors stay on the console, the Max convention); dumpfit's dictionary carries the full residual ranking (the classification: what the sound is) and the fitted parameterization. The model dictionary (dumpfit is the only emission point -- the dumpout carries nothing until you ask, and in partials mode it is the summary: modes, fundamental, t60): an applied dictionary IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object builds and EMITS it immediately: the model is pure physics, no recording involved, so editing a value changes the sound the moment the dictionary is sent. The spectral_peaks output only GRADES the model against the recording (the claims, the residual column -- a structure far off your partials claims nothing and the report says so) and never rebuilds it. The schema is the same one dumpfit emits (structure, the family's parameters, the damping values, modes), so a dump fed straight back rebuilds the same model -- and the values are hard-typeable into a modal_decompose for a fully editable instrument. clearmodel returns to fitting the recording. The hybrid attribute appends the unclaimed measured partials (residual beyond match tolerance, 10 percent by default -- loose, because real recordings deviate 1 to 5 percent from the ideal ladders at the upper partials and an unclaimed partial is dropped when hybrid is off) as raw modes after the fitted structure's modes. The remaining limits: the 2d families (membrane, plate, circular) are next, and the line structures' frequency-degenerate pairs (string versus rod, both harmonic) are indistinguishable from frequencies alone -- pick by intent."};
+    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be stable trajectories, one partial each, or the fits mix partials). This object fits each trajectory's ring-down and speaks mlmat.modal~'s matrix format directly: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording becomes a playable model. The fit per partial is the classic decaying-sinusoid identification: the decay rate is the negative slope of the natural log of the amplitude against time over the ring-down, starting after the partial's peak frame (the excitation bleed of the attack would corrupt the slope) and stopping at the fit floor (a noise plateau would flatten it) -- the same envelope convention mlmat.modal~ consumes, so the slope is the parameter. Set fftsize and overlap to match the analysis: the frame spacing is fftsize divided by overlap, and it converts slopes to rates per second. The gates: min_lifetime rejects window sidelobes and tracking glitches, max_freq_drift rejects wandering tracks (beating pairs -- two unresolved close modes amplitude-modulating as one -- and smeared noise peaks), merge_hz collapses track re-births (a partial that vanished and was re-born lands in a new column; the louder survivor wins), and max_modes keeps the loudest survivors. Outlet 2 is the fit report, one row per input track: the measured frequency, the measured decay rate, the peak amplitude, the mode index in outlet 0 (-1 if the track was not emitted), the lifetime, the fit points and the frequency drift -- plottable with jit.cellblock or jit.plot, so the fit quality is visible track by track. The honest limits: a recording carries no mode shapes and no modal masses, so outlet 1 emits a CONSTANT shape matrix -- every pickup and input position reads the same gain, the model is a bank of resonators (the wind exciters run at nominal calibration on the 2-plane parameters) -- and the decay fit needs a ring-down, so the source must be an impulsive strike or pluck, not a sustained bow or breath. Structure matching is the default: the structure attribute auto fits every line family and emits the best (set bar, beam, string, rod or tube to insist on one). Each family is a ONE-SCALAR frequency ladder (a bar is 1 : 2.756 : 5.404, a beam 1 : 6.266 : 17.55, a string harmonic, a stopped tube odd-harmonic) against the partials, fits the damping (the same constant-ratio plus Rayleigh model the decompose uses, recovered by a linear least squares), and emits a REAL solve of the package's own physics -- physical frequencies with the fitted damping, real modal masses, real mode shapes, so pickups, exciters, the touch and the Mass object all work spatially on your recording. The dumpout is a routable status bus: after every analysis a fit message (fit family-name modes claimed score; partials mode: fit modes fitted rejected fundamental t60), when a model dictionary emits a model message, and dumpfit's dictionary -- so [route fit model dictionary] separates the streams. The informational console prints are gone (errors stay on the console, the Max convention); dumpfit's dictionary carries the full residual ranking (the classification: what the sound is) and the fitted parameterization. The model dictionary (dumpfit is the only emission point -- the dumpout carries nothing until you ask, and in partials mode it is the summary: modes, fundamental, t60): an applied dictionary IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object builds and EMITS it immediately: the model is pure physics, no recording involved, so editing a value changes the sound the moment the dictionary is sent. The spectral_peaks output only GRADES the model against the recording (the claims, the residual column -- a structure far off your partials claims nothing and the report says so) and never rebuilds it. The schema is the same one dumpfit emits (structure, the family's parameters, the damping values, modes), so a dump fed straight back rebuilds the same model -- and the values are hard-typeable into a modal_decompose for a fully editable instrument. clearmodel returns to fitting the recording, and changing the structure attribute clears the dictionary too -- the dict is a model within the current mode, and switching modes retires it (announced as model cleared, so a stale dictionary can never silently veto a deliberate mode switch). The hybrid attribute appends the unclaimed measured partials (residual beyond match tolerance, 10 percent by default -- loose, because real recordings deviate 1 to 5 percent from the ideal ladders at the upper partials and an unclaimed partial is dropped when hybrid is off) as raw modes after the fitted structure's modes. The remaining limits: the 2d families (membrane, plate, circular) are next, and the line structures' frequency-degenerate pairs (string versus rod, both harmonic) are indistinguishable from frequencies alone -- pick by intent."};
+
+    // the APPLIED MODEL DICTIONARY: present keys are the model
+    // (used as-is), absent keys the canonical defaults -- the
+    // object solves these parameters directly and the claims
+    // merely GRADE the result against the recording. this
+    // replaced the v2.2 "pin" semantics (edit-and-keep meant
+    // evaluation, pruning meant fit, and one lucky claim could
+    // gut the model to a single mode): the user's questions --
+    // "why is it pins? why do I need to prune the dict?" --
+    // were the design review. edit a value, hear the change
+    struct model_dict_t {
+        bool valid = false;
+        mlmat::modal::match_family family = mlmat::modal::match_family::bar;
+        mlmat::modal::structure_params_t params;
+        double damping_pct = 0.2;
+        double dampalpha_pct = 0.0;
+        double dampbeta_pct = 0.0;
+        long modes = 0;   ///< 0 = the max_modes cap
+    };
+    model_dict_t m_model;
 
     // the STFT analysis parameters, so the frame times are right
     // (frame f sits at f * fftsize / overlap / samplerate -- set
@@ -141,9 +161,25 @@ public:
     // matching solve
     attribute<symbol> structure { this, "structure", "auto",
         description {
-            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via dumpfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters); auto fits every line family and emits the best, with the residual ranking out the dumpout. The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. membrane and plate matching arrives in the next version."
+            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via dumpfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). membrane and plate matching arrives in the next version."
         },
-        range {"partials", "auto", "bar", "beam", "string", "rod", "tube"}
+        range {"partials", "auto", "bar", "beam", "string", "rod", "tube"},
+        setter { MIN_FUNCTION {
+            // a deliberate mode switch retires the applied
+            // dictionary: the attribute is the mode selector the
+            // user touches, and a stale dict silently vetoing it
+            // was the "no matter what structure I set" trap. the
+            // construction-time default pass takes this setter
+            // too -- m_model is declared BEFORE this attribute
+            // (the min construction-order trap) so it reads a
+            // valid fresh state there and the guard short-circuits
+            // before any emit
+            if (m_model.valid) {
+                m_model.valid = false;
+                emit_status("model", { atom(symbol("cleared")) });
+            }
+            return args;
+        } }
     };
     attribute<bool> hybrid { this, "hybrid", false,
         description {
@@ -258,25 +294,6 @@ public:
         return sf.size() > 0;
     }
 
-    // the APPLIED MODEL DICTIONARY: present keys are the model
-    // (used as-is), absent keys the canonical defaults -- the
-    // object solves these parameters directly and the claims
-    // merely GRADE the result against the recording. this
-    // replaced the v2.2 "pin" semantics (edit-and-keep meant
-    // evaluation, pruning meant fit, and one lucky claim could
-    // gut the model to a single mode): the user's questions --
-    // "why is it pins? why do I need to prune the dict?" --
-    // were the design review. edit a value, hear the change
-    struct model_dict_t {
-        bool valid = false;
-        mlmat::modal::match_family family = mlmat::modal::match_family::bar;
-        mlmat::modal::structure_params_t params;
-        double damping_pct = 0.2;
-        double dampalpha_pct = 0.0;
-        double dampbeta_pct = 0.0;
-        long modes = 0;   ///< 0 = the max_modes cap
-    };
-    model_dict_t m_model;
 
     // the immediate emission: the model comes from the dict
     // alone (pure physics -- no recording involved), so an
@@ -288,15 +305,30 @@ public:
     {
         if (!m_model.valid)
             return;
-        auto* x = static_cast<max::t_object*>(min::object_base::maxobj());
-        auto* jitob = static_cast<max::t_object*>(
-            max::max_jit_obex_jitob_get(x));
-        if (!jitob)
+        // THE MAX WRAPPER, not maxobj(): on jit-wrapped matrix
+        // operators object_base::maxobj() returns the JIT object
+        // (the decompose's mop_setup passes it to
+        // max_jit_obex_jitob_set as the jitob -- that is its
+        // role), so the wrapper comes from the obex lookup.
+        // the first version fetched maxobj() and the obex chain
+        // silently bailed BEFORE solving, pushing or emitting
+        // -- no cerr, no matrices, no model message, the whole
+        // immediate-emit feature dead ("no model message is
+        // output", the user's report)
+        auto* jitob = static_cast<max::t_object*>(min::object_base::maxobj());
+        auto* x = maxob_from_jitob(jitob);
+        if (!x) {
+            cerr << "mlmat.modal_fit: the max wrapper is not reachable."
+                 << endl;
             return;
+        }
         auto* mop = static_cast<max::t_object*>(
             max::max_jit_obex_adornment_get(x, max::_jit_sym_jit_mop));
-        if (!mop)
+        if (!mop) {
+            cerr << "mlmat.modal_fit: the mop adornment is not reachable."
+                 << endl;
             return;
+        }
         auto* outputs = static_cast<max::t_object*>(
             max::object_method(mop, max::gensym("getoutputlist")));
         auto* p_io = static_cast<max::t_object*>(
@@ -464,7 +496,7 @@ public:
     }
 
     message<> clearmodel { this, "clearmodel",
-        "Clears the applied model dictionary: back to fitting the recording (no dictionary = the fit; a dictionary = build that model, immediately). Announces itself on the dumpout as model cleared.",
+        "Clears the applied model dictionary: back to fitting the recording (no dictionary = the fit; a dictionary = build that model, immediately). Changing the structure attribute clears it too -- the dict is a model within the current mode, and switching modes retires it. Announces itself on the dumpout as model cleared.",
         MIN_FUNCTION {
             m_model.valid = false;
             emit_status("model", { atom(symbol("cleared")) });
@@ -475,7 +507,7 @@ public:
     // the inbound dictionary (the atom form from a [dict]
     // object's outlet, or the name form from the dict message)
     message<> dictionary_msg { this, "dictionary",
-        "Applies a MODEL dictionary and emits it immediately. The dict IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object solves those parameters directly (pure physics: no recording involved, so no re-bang is needed -- edit a value, hear the change). structure selects the family (sealed the tube's stopped variant, modes the emitted mode count); the spectral_peaks output, when it arrives, only GRADES the model against the recording (the claims, the residual column) -- it never rebuilds it. The schema is the same one dumpfit emits, so a dump fed straight back rebuilds the same model. clearmodel returns to fitting the recording.",
+        "Applies a MODEL dictionary and emits it immediately. The dict IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object solves those parameters directly (pure physics: no recording involved, so no re-bang is needed -- edit a value, hear the change). structure selects the family (sealed the tube's stopped variant, modes the emitted mode count); the spectral_peaks output, when it arrives, only GRADES the model against the recording (the claims, the residual column) -- it never rebuilds it. The schema is the same one dumpfit emits, so a dump fed straight back rebuilds the same model. clearmodel returns to fitting the recording, and changing the structure attribute clears the dictionary too -- the dict is a model within the current mode, and switching modes retires it (announced as model cleared, so a stale dictionary can never silently veto a deliberate mode switch).",
         MIN_FUNCTION {
             if (args.empty())
                 return {};

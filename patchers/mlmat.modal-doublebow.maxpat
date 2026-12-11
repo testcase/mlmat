@@ -68,7 +68,7 @@
       560,
       22
      ],
-     "text": "mlmat.modal~ 3 @gain 10000 @exciters \"bow bow\"",
+     "text": "mlmat.modal~ 3 @gain 10000 @exciters bow bow",
      "numinlets": 3,
      "numoutlets": 3,
      "outlettype": [

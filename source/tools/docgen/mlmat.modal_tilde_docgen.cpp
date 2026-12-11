@@ -38,8 +38,15 @@ int main(int argc, char** argv)
     // stock generation writes the base page ...
     c74::min::doc_generate(instance, refpage, "mlmat.modal~", "mlmat_modal");
 
-    // ... and this adds the parts the old min-api patch used to emit
-    mlmat::doc_enhance(instance, refpage);
+    // ... and this adds the parts the old min-api patch used to
+    // emit, PLUS the C-declared attribute entries (the @exciters
+    // symbol-LIST attribute, declared with the max C API -- min's
+    // attribute map does not contain it, so its refpage row is
+    // injected from the object's c_attributes() metadata table)
+    std::vector<mlmat::c_attribute_t> c_attrs;
+    for (const auto& m : mlmat_modal::c_attributes())
+        c_attrs.push_back({ m.name, m.type, m.digest, m.description });
+    mlmat::doc_enhance(instance, refpage, c_attrs);
 
     return 0;
 }

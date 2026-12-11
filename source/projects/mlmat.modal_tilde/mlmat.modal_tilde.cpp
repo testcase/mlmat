@@ -41,6 +41,14 @@
 using namespace c74;
 using namespace c74::min;
 
+// the exciters attribute's C callbacks (declared before the
+// class, defined after MIN_EXTERNAL -- the spike pattern from
+// mlmat.scratch_symattr)
+max::t_max_err mlmat_modal_ex_get(max::t_object* self, max::t_object* attr,
+                                  long* ac, max::t_atom** av);
+max::t_max_err mlmat_modal_ex_set(max::t_object* self, max::t_object* attr,
+                                  long ac, max::t_atom* av);
+
 // the interaction engine (shared/mlmat_modal_excite.hpp) -- targeted
 // aliases rather than the whole mlmat::modal namespace, since min's
 // namespaces are wide open here
@@ -102,10 +110,27 @@ public:
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal_decompose, mlmat.oscbank~, resonator~, oscbank~" };
+
+    // the instantiation arguments, declared for the reference
+    // page's ARGUMENTS section (min's own docs: "An argument
+    // declaration will be passive, meaning it only provides
+    // documentation, if your class defines a custom constructor"
+    // -- which this class does; the constructor parses the box
+    // args itself because the inlet and outlet creation must
+    // happen inside the constructor body)
+    argument<long> arg_pickups { this, "pickups",
+        description {
+            "The number of pickup outputs (minimum 1, the default): mlmat.modal~ 4 makes four. Each pickup is a transducer reading the resonators at its own position -- configure by index with the pickup message (pickup 2 pos 0.7 0.5, pickup 2 width 0.05)."
+        }
+    };
+    argument<long> arg_inputs { this, "inputs",
+        description {
+            "The number of signal inputs (minimum 1, the default): each signal inlet drives the model at its own position, configured with the input message (input 2 pos 0.3, input 2 width 0.05) -- the model as a filter with multiple drive points. Input 1 defaults to position 0.25."
+        }
+    };
     MIN_DISCUSSION  {"Feed the left (signal) inlet an excitation force: each mode is driven proportionally to the mode shape at <at>strikepos</at>. The pluck message (pluck position amplitude [tilt]) releases a static displacement at that position: amp is the fundamental's displacement and higher modes start (f1/fk)^tilt down. tilt 2.0 (the default) is the interior-displacement release (the physical 1/n^2 spectrum, soft and fingertip-dark); 1.0 is the bridge-transduction balance real string instruments have (their body is driven by the shape slope at the bridge, one power brighter); 0.0 is flat. The strike message injects velocity (a hammer blow) whose modal content is flat in frequency. The output is the sum of the ringing modes weighted by the mode shapes at <at>pickpos</at>. The modes themselves come as matrices from mlmat.modal_decompose: connect its parameter and shape outlets directly to this object's two matrix inlets -- either matrix into either inlet, routing is by content (a 2-, 3- or 4-plane 2d matrix is the parameters; a 1-plane 2d matrix is a 1D shape scan; a 1-plane 3d matrix is a 2D node grid). Membrane and plate shapes are the full 2D node grid, so every mode is strikeable anywhere on the surface: the strike, pick and touch positions are 1 or 2 values -- along the length for 1D structures, (x, y) points on membrane and plate (one value sets x and keeps y, two values set both). Damping lives in the parameter matrix (plane 1), so damping changes mean re-solving or editing the matrix. A live touch (<at>touchpos</at>, <at>touchdepth</at>) emulates a finger resting on the structure: each mode's decay rate gains touchdepth times its squared shape value there, so modes with an antinode at the touch are choked and modes with a node keep ringing -- a harmonic touch. <at>transpose</at> retunes the whole bank uniformly, what a tension change does, applied to the ringing sound. Modes whose shape amplitude at the strike position is (near) zero are skipped from synthesis, and decayed modes fall out of the active list: cost tracks the actual ring. The parameter matrix carries the modal masses on plane 2 (mlmat.modal_decompose publishes them), which anchor the physical objects, and the tone-hole dissipation on plane 3 (plane 1 holds the total decay), from which the reed derives its calibration constant "
-"-- the loss-free fundamental's impedance, the instrument constant that keeps the reed's loop gain physical across fingerings. EXCITERS: <at>exciters</at> is a space-separated "
-"list of exciter types in index order (quote multi-type lists), and the list may change at any time -- a longer list creates new exciters at default parameters, a shorter one "
-"removes the tail: bounce (a free mass resting on the structure, rattling under gravity -- mass in grams, felt stiffness stiff in N/mm), hammer (fired once: ex index fire m/s, or "
+"-- the loss-free fundamental's impedance, the instrument constant that keeps the reed's loop gain physical across fingerings. EXCITERS: <at>exciters</at> takes the exciter types as a list in index order (@exciters bow reed disturb2), the list is set at instantiation and is the roster's only home (live growth: the ex message's auto-extend). "
+"The types: bounce (a free mass resting on the structure, rattling under gravity -- mass in grams, felt stiffness stiff in N/mm), hammer (fired once: ex index fire m/s, or "
 "the strike message fires the first -- the amplitude is the impact velocity), gravstrike (a hammer that keeps falling back), disturb and disturb2 (fixed barriers dist mm off the "
 "rest plane -- a buzz, one- or two-sided), bow (friction-coupled: speed m/s, pressure N; the self-oscillation lives near slip speed, so bow speed around 0.02 to 0.1 works), reed "
 "(the clarinet family: a pressure-controlled valve -- mouth pressure pressure in kPa against the reed's closing pressure stiff in kPa, at pos near 1 for a stopped tube, the sealed "
@@ -306,47 +331,119 @@ public:
         range {0.0, 1.0}
     };
 
-    // --- the exciters: ONE attribute -- @exciters, a space-
-    // separated list of type symbols ("bow", "bow reed disturb2").
-    // (min's attribute machinery cannot host a symbol LIST -- the
-    // range-copy and compare templates have no vector<symbol>
-    // specializations and fail to compile even unused -- so the
-    // list rides a single symbol, space-parsed here. min-api
-    // limits, not a design choice.) the list creates the exciters
+    // --- the exciters: ONE attribute -- @exciters, a list of
+    // type symbols (@exciters bow reed disturb2), declared with
+    // the MAX C API below (attr_offset_new + getter/setter
+    // callbacks in maxclass_setup) -- NOT a min attribute.
+    // (min's template layer cannot host a symbol LIST: eight
+    // compile tests proved the generic compare needs
+    // operator==(atom, T), which no vector satisfies, and only
+    // numbers/ints have hand-written specializations. the
+    // original workaround -- a single symbol, space-parsed --
+    // served for the whole @exciters round. the C layer had the
+    // capability all along: the spike object
+    // mlmat.scratch_symattr proved attr_offset_new with custom
+    // callbacks receives MULTI-SYMBOL values from the @-args
+    // parser (N = 3 of 3), so the list is now a real attribute
+    // with no min-api changes.) the list creates the exciters
     // (live-changeable: appending starts new slots at defaults,
     // existing slots keep their configured state, removal kills
-    // the tail); the ex message configures each by index;
-    // dumpexciters reports everything out the dumpout
-    attribute<symbol> exciters { this, "exciters", "",
-        description {
-            "The exciter types, a space-separated list in index order (quote multi-type lists): off, bounce, hammer, gravstrike, disturb, disturb2, bow, reed, lips, jet. The list may change at any time -- a longer list creates new exciters at default parameters, a shorter list removes the tail. Configure each by index with the ex message; dumpexciters reports the full state out the dumpout (relay the dumpout back into the inlet to recall)."
-        },
-        setter { MIN_FUNCTION {
-            // reset all slots to off, then parse the list (the
-            // count is written LAST -- the audio reads it first)
-            const std::string list = std::string(static_cast<symbol>(args[0]));
-            size_t n = 0;
-            std::stringstream ss(list);
-            std::string tok;
-            while (ss >> tok && n < k_ex_slots) {
-                // fresh slots start at defaults; existing keep state
-                if (n >= m_ex_count)
-                    m_ex_slot[n] = ex_slot_t{};
-                const int t = ex_type_from_symbol(symbol(tok.c_str()));
-                if (t < 0) {
-                    cerr << "exciters: unknown type \"" << tok
-                         << "\" (off, bounce, hammer, gravstrike, disturb, "
-                         << "disturb2, bow, reed, lips, jet)" << endl;
-                    m_ex_slot[n].type = static_cast<int>(excite_type::off);
-                } else {
-                    m_ex_slot[n].type = t;
-                }
-                ++n;
-            }
-            m_ex_count = n;
-            return args;
-        } }
+    // the tail); the ex message configures each by index; the
+    // dumpout reports everything
+    //
+    // the setter logic, shared by the C callback -- the NEW form
+    // only: the list arrives as one symbol ATOM PER TYPE (the
+    // pre-C-attribute workaround -- a single quoted symbol,
+    // space-parsed -- was removed at the user's direction; the
+    // four patches that used it were migrated to the unquoted
+    // list the same round). THE ROSTER IS FIXED AT INSTANTIATION:
+    // the list is the box declaration's business, live roster
+    // growth is the ex message's auto-extend (which the dump
+    // recall already uses -- its ex i type lines rebuild the
+    // roster without the exciters line), and the user's review
+    // called the "may change at any time" claim wrong
+    bool m_exciters_locked = false;
+
+    // the lock timer: fires on the next scheduler pass after
+    // construction (zero delay), which is AFTER the wrapper's
+    // attr_args_process has consumed the box's @exciters -- so
+    // the box declaration is the roster's only home, and every
+    // later exciters message gets the cerr above. (the flow:
+    // constructor -> postinitialize -> setup -> attr_args_process
+    // sets exciters -> timer fires on the next pass -> locked)
+    timer<timer_options::defer_delivery> m_lock_exciters { this,
+        MIN_FUNCTION {
+            m_exciters_locked = true;
+            return {};
+        }
     };
+
+    void set_exciters_from_atoms(long ac, const max::t_atom* av)
+    {
+        if (m_exciters_locked) {
+            cerr << "exciters is set at instantiation only -- the "
+                    "roster is fixed (the ex message's auto-extend "
+                    "adds exciters live; dump recall rebuilds "
+                    "through it)" << endl;
+            return;
+        }
+        std::vector<symbol> toks;
+        for (long i = 0; i < ac; ++i) {
+            if (av[i].a_type == max::A_SYM)
+                toks.push_back(symbol(av[i].a_w.w_sym));
+            else
+                cerr << "exciters takes symbols (atom " << i
+                     << " is not a symbol)" << endl;
+        }
+        size_t n = 0;
+        for (const auto& ts : toks) {
+            if (n >= k_ex_slots)
+                break;
+            // fresh slots start at defaults; existing keep state
+            if (n >= m_ex_count)
+                m_ex_slot[n] = ex_slot_t{};
+            const int t = ex_type_from_symbol(ts);
+            if (t < 0) {
+                cerr << "exciters: unknown type \"" << std::string(ts)
+                     << "\" (off, bounce, hammer, gravstrike, disturb, "
+                     << "disturb2, bow, reed, lips, jet)" << endl;
+                m_ex_slot[n].type = static_cast<int>(excite_type::off);
+            } else {
+                m_ex_slot[n].type = t;
+            }
+            ++n;
+        }
+        m_ex_count = n;   // LAST (the audio reads it first)
+    }
+
+    // the getter logic, shared by the C callback: the roster as
+    // symbol atoms (the same source the dump emits)
+    void exciters_as_atoms(atoms& out)
+    {
+        for (size_t s = 0; s < m_ex_count; ++s)
+            out.push_back(atom(ex_type_name(m_ex_slot[s].type)));
+    }
+
+    // the C-declared attribute's reference-page metadata (the
+    // docgen's c_attributes hook -- the min layer cannot see this
+    // attribute, so the refpage entry is injected by
+    // mlmat::doc_enhance from this table)
+    struct c_attribute_meta_t {
+        const char* name;
+        const char* type;
+        const char* digest;
+        const char* description;
+    };
+    static std::vector<c_attribute_meta_t> c_attributes()
+    {
+        return {
+            { "exciters", "symbol",
+              "The exciter types, a list in index order (off, bounce, hammer, gravstrike, disturb, disturb2, bow, reed, lips, jet).",
+              "The exciter types, a list in index order, one symbol per type: @exciters bow reed disturb2. "
+              "The types are off, bounce, hammer, gravstrike, disturb, disturb2, bow, reed, lips, jet. "
+              "The list is set at instantiation and is the roster's only home -- to add exciters live, address past the count with the ex message (ex 3 type reed extends the roster); the dump recall rebuilds through the same auto-extend." },
+        };
+    }
 
     // --- inlets and outlets: ALL inlets are created in the
     // constructor (signal inlets first, then the two matrix inlets)
@@ -473,6 +570,11 @@ public:
 
         for (auto& f : m_ex_fire_flag)
             f.store(0, std::memory_order_relaxed);
+
+        // lock the exciters roster after the box args are
+        // consumed (the zero-delay timer fires on the next
+        // scheduler pass, after attr_args_process)
+        m_lock_exciters.delay(0);
     }
 
     // --- the matrices arrive jit-style, "jit_matrix <name>" (the
@@ -511,12 +613,22 @@ public:
 
     message<> maxclass_setup { this, "maxclass_setup",
         MIN_FUNCTION {
+            max::t_class* c = args[0];
             // plain objects never register a jit class (min's wrapper
             // only does that for matrix_operators), and this object
             // reads the JitterAPI symbol globals -- registering a
             // (never-instantiated) class wakes Jitter's lazy init at
             // bundle load, like every jit object's setup does
             mlmat::register_jit_class("mlmat_modal");
+            // the symbol-LIST exciters attribute, declared with the
+            // C API (see the spike note above): custom callbacks, no
+            // struct offsets -- the (ac, av) protocol carries the
+            // multi-symbol values both ways
+            max::t_object* attr = max::attr_offset_new("exciters",
+                max::gensym("symbol"), 0,
+                reinterpret_cast<max::method>(mlmat_modal_ex_get),
+                reinterpret_cast<max::method>(mlmat_modal_ex_set), 0);
+            max::class_addattr(c, attr);
             return {};
         }
     };
@@ -1981,4 +2093,42 @@ private:
     }
 };
 
+
+
+// the exciters attribute's C callbacks: self is the max wrapper
+// (the minwrap), the (ac, av) protocol is atom arrays both ways --
+// the same pattern as min's own min_attr_getter/min_attr_setter
+
 MIN_EXTERNAL(mlmat_modal);
+
+max::t_max_err mlmat_modal_ex_get(max::t_object* self, max::t_object* attr,
+                                  long* ac, max::t_atom** av)
+{
+    (void)attr;
+    auto& obj = reinterpret_cast<minwrap<mlmat_modal>*>(self)->m_min_object;
+    atoms out;
+    obj.exciters_as_atoms(out);
+    const long n = static_cast<long>(out.size());
+    if ((*ac) != n || !(*av)) {
+        if (*ac && *av) {
+            max::sysmem_freeptr(*av);
+            *av = nullptr;
+        }
+        *ac = n;
+        *av = reinterpret_cast<max::t_atom*>(
+            max::sysmem_newptr(sizeof(max::t_atom) * (n > 0 ? n : 1)));
+    }
+    for (long i = 0; i < n; ++i)
+        (*av)[i] = out[static_cast<size_t>(i)];
+    return 0;
+}
+
+max::t_max_err mlmat_modal_ex_set(max::t_object* self, max::t_object* attr,
+                                  long ac, max::t_atom* av)
+{
+    (void)attr;
+    auto& obj = reinterpret_cast<minwrap<mlmat_modal>*>(self)->m_min_object;
+    obj.set_exciters_from_atoms(ac, av);
+    return 0;
+}
+
