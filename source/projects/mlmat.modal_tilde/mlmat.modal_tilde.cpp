@@ -636,7 +636,7 @@ public:
     // --- initial-condition events (applied by the audio thread at
     // the next vector boundary) ---
     message<> pluck { this, "pluck",
-        "Releases a static displacement at a position: pluck position amplitude [tilt]. Amp is the fundamental's displacement (for the contact objects, physical meters -- a real fingertip pull is around 0.001); tilt 2 (the default) is the interior static release (the 1/n^2 spectrum), 1 the bridge-transduction balance, 0 flat.",
+        "Releases a static displacement at a position: pluck position amplitude [tilt]. The amplitude is normalized by the coupling sum (the coherent mode content at the event and pickup positions, weighted by the tilt): amp 1 produces peak output of approximately 1.0 (0 dB) at the loudest pickup on any structure. The tilt argument shapes the spectral content: 2 (the default) is the interior static release, 1 the bridge-transduction balance, 0 flat.",
         MIN_FUNCTION {
             const double pos = args.size() > 0 ? static_cast<double>(args[0]) : m_strike_x;
             const double amp = args.size() > 1 ? static_cast<double>(args[1]) : 1.0;
@@ -653,7 +653,7 @@ public:
     };
 
     message<> strike { this, "strike",
-        "A hammer blow: injects velocity at a position (strike position amplitude). If the first contact object (ex 1) is a hammer or gravstrike, the amplitude is instead its impact velocity in m/s and all the excitation comes from the engine's contact.",
+        "A hammer blow at a position (strike position amplitude). The amplitude is normalized by the coupling sum (the coherent mode content at the event and pickup positions): amp 1 produces peak output of approximately 1.0 (0 dB) at the loudest pickup on ANY structure. If the first contact object (ex 1) is a hammer or gravstrike, the amplitude is instead its impact velocity in m/s and all the excitation comes from the engine's contact.",
         MIN_FUNCTION {
             const double pos = args.size() > 0 ? static_cast<double>(args[0]) : m_strike_x;
             const double amp = args.size() > 1 ? static_cast<double>(args[1]) : 1.0;
@@ -1837,6 +1837,48 @@ private:
     {
         std::vector<double> g;
         shape_gains_point(grid_of(D), pos, ypos, g);
+        // the COUPLING-SUM NORMALIZATION: the strike/pluck injects
+        // state into EVERY mode, and the peak output at the pickup
+        // is the coherent sum sg_pick * sg_event * amp over all
+        // modes -- which varies enormously by structure (a 24-mode
+        // string struck at its center excites ~12 modes at
+        // amplitude amp, and the sum at the pickup is 12*amp = +22
+        // dB above amp; a bar at the same position excites fewer
+        // modes and the sum is much smaller). normalizing by the
+        // coupling sum makes amp 1 produce peak output ~1.0 at
+        // the loudest pickup on ANY structure. the pluck's tilt
+        // factor suppresses the upper modes so its sum is ~1
+        // (barely changed); the strike's sum can be 12+ (the fix)
+        {
+            // the per-pickup coupling sum: sg_pick * sg_event,
+            // weighted by the tilt factor for the pluck (the
+            // pluck's higher modes are suppressed, so their
+            // contribution to the sum is smaller)
+            double cmax = 0.0;
+            for (size_t p = 0; p < m_n_pickups; ++p) {
+                if (p >= m_pick_gain.size() || m_pick_gain[p].size() < D.n_modes)
+                    continue;
+                double c = 0.0;
+                const double f0 = (D.freqs.size() > 0) ? D.freqs[0] : 0.0;
+                for (size_t k = 0; k < D.n_modes; ++k) {
+                    if (!m_mode_active[k])
+                        continue;
+                    const double w = (type == 1 && D.freqs[k] > 0.0 && f0 > 0.0)
+                        ? std::pow(f0 / D.freqs[k], tilt)
+                        : 1.0;
+                    c += std::abs(m_pick_gain[p][k] * g[k] * w);
+                }
+                cmax = std::max(cmax, std::abs(c));
+            }
+            // the normalization: amp 1 -> peak output ~1.0 at
+            // the loudest pickup. guard: a position at a node of
+            // every mode (c ~ 0) produces no output regardless
+            // of amp -- don't divide by zero (leave amp alone;
+            // the modes at a node get zero state anyway)
+            if (cmax > 1.0e-10)
+                amp = amp / cmax;
+        }
+        const double T = 1.0 / samplerate();
         for (size_t k = 0; k < D.n_modes; ++k) {
             if (!m_mode_active[k])
                 continue;
@@ -1859,11 +1901,21 @@ private:
                 st.y1 = amp * g[k] * w;
                 st.y2 = st.y1;
             } else {
-                // strike: velocity injection -- the modal content of
-                // an impulse is flat in frequency, which g[k] already
-                // gives
-                st.y2 = 0.0;
-                st.y1 = amp * g[k];
+                // strike: velocity injection with SINUSOIDAL
+                // initial conditions -- the mode starts at zero
+                // displacement with a backward difference that
+                // encodes the velocity at the resonator's own
+                // frequency: y1=0, y2=-amp*g*sin(omega*T). the
+                // two-pole response to these initial conditions
+                // peaks at exactly amp*g with NO TRANSIENT
+                // AMPLIFICATION (the old step encoding y1=A,
+                // y2=0 peaked at A/sin(omegaT) -- ~41x the
+                // initial state for a 169 Hz mode at 44.1 kHz,
+                // the +14 dB the coupling-sum normalization
+                // couldn't account for)
+                const double omega_k = 2.0 * M_PI * D.freqs[k];
+                st.y1 = 0.0;
+                st.y2 = -amp * g[k] * std::sin(omega_k * T);
             }
         }
     }
