@@ -68,6 +68,7 @@ using mlmat::modal::drive_speed;
 using mlmat::modal::drive_pressure;
 using mlmat::modal::drive_gravity;
 using mlmat::modal::drive_slip;
+using mlmat::modal::wind_constants_t;
 
 // =====================================================================
 // the exciters. ONE attribute -- @exciters, a list of types -- plus
@@ -1795,6 +1796,100 @@ public:
                                         2.0 * 5.0 * std::sqrt(8.0) / gpeak;
                             } else {
                                 m_ex_params[s].d_scale = 0.0;
+                            }
+                            // ROUND C: the amplitude pin -- the wind
+                            // exciters' sustained LEVEL, per
+                            // structure. the read gain (d_scale) and
+                            // the injection gain (fgain) SPLIT so
+                            // their product (the loop gain -- L=5,
+                            // the register-key mechanism's anchor)
+                            // is held EXACTLY: the pin moves only the
+                            // amplitude, never the speech threshold
+                            // or the inter-mode gains (the old
+                            // runaway -- the plate's +103 -- was the
+                            // inherited-5g dynamic reed, already dead
+                            // at static birth). the oscillation
+                            // saturates when the read swings to the
+                            // type's saturation scale (the reed's
+                            // closing pressure, the lips' mouth
+                            // pressure, the jet's drive), so
+                            // |d| ~ sat / d_scale, and the pickup
+                            // output ~ |d| times the oscillation's
+                            // pickup coupling (sg_pick / sg_contact
+                            // at the mode it rings). the pin sets
+                            // d_scale so that output lands at the
+                            // strike reference, and fgain carries the
+                            // loop correction
+                            if (m_ex_params[s].d_scale > 0.0) {
+                                // the mode the reed actually rings:
+                                // the strongest loop mode at ITS
+                                // position (the reed's loop rides
+                                // sg^2 / (2 sigma M) -- the
+                                // volume-acceleration convention; an
+                                // earlier draft carried the contact
+                                // admittance's 1/omega, which
+                                // over-weights the lowest mode)
+                                size_t kstar = 0;
+                                double best = 0.0;
+                                for (size_t k = 0; k < D.n_modes; ++k) {
+                                    if (!m_mode_active[k])
+                                        continue;
+                                    const double mk = k < m_mode_mass.size()
+                                        ? m_mode_mass[k] : 1.0;
+                                    const double sk = k < m_sigma.size()
+                                        ? m_sigma[k] : 0.0;
+                                    const double gc = m_ex_gain[s][k];
+                                    if (mk > 0.0 && sk > 0.0) {
+                                        const double loop = gc * gc / (2.0 * sk * mk);
+                                        if (loop > best) {
+                                            best = loop;
+                                            kstar = k;
+                                        }
+                                    }
+                                }
+                                // the oscillation's pickup coupling,
+                                // at the LOUDEST pickup (the strike
+                                // normalization's convention). BOTH
+                                // gains take the ABSOLUTE value: the
+                                // shapes are SIGNED, and a signed
+                                // C_out flips d_scale negative --
+                                // the reed's static characteristic
+                                // then drives it shut (the string's
+                                // f1 at pos 0.3 is -0.83; the
+                                // tube/membrane happened positive,
+                                // which is why only they spoke --
+                                // found by the reed hunt scratch)
+                                double c_out = 0.0;
+                                const double sg_star = std::abs(m_ex_gain[s][kstar]);
+                                for (size_t p = 0; p < m_n_pickups; ++p) {
+                                    if (p >= m_pick_gain.size()
+                                        || m_pick_gain[p].size() <= kstar)
+                                        continue;
+                                    const double cp = std::abs(m_pick_gain[p][kstar])
+                                        / std::max(sg_star, 1.0e-12);
+                                    c_out = std::max(c_out, cp);
+                                }
+                                // the saturation scale, per type
+                                double sat = 0.0;
+                                if (m.type == static_cast<int>(excite_type::reed))
+                                    sat = wind_constants_t::sat * stiff_kpa;
+                                else
+                                    sat = wind_constants_t::sat
+                                        * std::max(m.pressure, 0.1);
+                                if (sat > 0.0 && c_out > 1.0e-4) {
+                                    const double d_loop = m_ex_params[s].d_scale;
+                                    // |d| = sat / d_scale lands the
+                                    // pickup output at the target
+                                    m_ex_params[s].d_scale = sat * c_out
+                                        / wind_constants_t::level;
+                                    // fgain holds the loop product
+                                    m_ex_fgain[s] = d_loop
+                                        / m_ex_params[s].d_scale;
+                                }
+                                // else: a pickup deaf to the rung
+                                // mode (or no saturation scale) --
+                                // leave the L=5 calibration alone;
+                                // the level is unmeasurable anyway
                             }
                         }   // the wind branch
                     }   // the slot is not off

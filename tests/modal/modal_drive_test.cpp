@@ -147,7 +147,7 @@ static mlmat::modal::drive_view_t view_of(const bank_t& b)
 // (reads in bank units, the engine force scaled by fgain at
 // injection). peak_mode: false = the whole run, true = the last
 // second (the bow's sustained level)
-static double run_contact(bank_t& b, const mlmat::modal::drive_view_t& dv,
+static double run_contact(bank_t& b, double fgain,
                           mlmat::modal::excite_params_t p,
                           mlmat::modal::excite_state_t& st,
                           double seconds, bool last_second_only)
@@ -165,12 +165,67 @@ static double run_contact(bank_t& b, const mlmat::modal::drive_view_t& dv,
             d += b.sg_c[k] * b.y1[k];
             v += b.sg_c[k] * (b.y1[k] - b.y2[k]) / kT;
         }
-        const double f = mlmat::modal::excite_step(p, st, d, v, kT) * dv.fgain;
+        const double f = mlmat::modal::excite_step(p, st, d, v, kT) * fgain;
         b.inject(f);
         if (i >= from)
             peak = std::max(peak, std::abs(b.pickup()));
     }
     return peak;
+}
+
+// the reed through modal~'s ROUND-C wind calibration, replicated:
+// the L=5 d_scale (the intrinsic gpeak -- the harness has no plane-3
+// instrument constant), then the amplitude pin (fgain holds the
+// loop product EXACTLY, so only the level moves). pinned = false
+// runs the OLD behavior (fgain 1) for the before/after comparison
+static double run_reed(bank_t& b, double stiff_kpa, double pressure_kpa,
+                       double seconds, bool pinned)
+{
+    double gpeak = 0.0;
+    for (size_t k = 0; k < b.n; ++k)
+        if (b.sigma[k] > 0.0 && b.mass[k] > 0.0)
+            gpeak = std::max(gpeak, 1.0 / (2.0 * b.sigma[k] * b.mass[k]));
+    if (!(gpeak > 0.0))
+        return 0.0;
+    const double d_loop = 2.0 * 5.0 * std::sqrt(stiff_kpa) / gpeak;
+    double fgain = 1.0;
+    double d_scale = d_loop;
+    if (pinned) {
+        // the strongest loop mode at the reed's position (the reed's
+        // loop rides sg^2/(2 sigma M) -- no omega), and the
+        // oscillation's pickup coupling there: BOTH gains absolute
+        // (the shapes are signed -- the string's f1 at 0.3 is -0.83;
+        // a signed C_out flips d_scale negative and the reed seats:
+        // the reed-hunt scratch's root cause)
+        size_t kstar = 0;
+        double best = 0.0;
+        for (size_t k = 0; k < b.n; ++k) {
+            if (b.sigma[k] <= 0.0 || b.mass[k] <= 0.0)
+                continue;
+            const double loop = b.sg_c[k] * b.sg_c[k]
+                / (2.0 * b.sigma[k] * b.mass[k]);
+            if (loop > best) {
+                best = loop;
+                kstar = k;
+            }
+        }
+        if (std::abs(b.sg_c[kstar]) > 1.0e-9) {
+            const double c_out = std::abs(b.sg_p[kstar]) / std::abs(b.sg_c[kstar]);
+            const double sat = mlmat::modal::wind_constants_t::sat * stiff_kpa;
+            if (sat > 0.0 && c_out > 1.0e-4) {
+                d_scale = sat * c_out / mlmat::modal::wind_constants_t::level;
+                fgain = d_loop / d_scale;
+            }
+        }
+    }
+    mlmat::modal::excite_params_t p;
+    p.type = mlmat::modal::excite_type::reed;
+    p.stiff = stiff_kpa;
+    p.pressure = pressure_kpa;
+    p.mass = 1.0e-6;   // the static reed (the birth default)
+    p.d_scale = d_scale;
+    mlmat::modal::excite_state_t st;
+    return run_contact(b, fgain, p, st, seconds, true);
 }
 
 // one structure under test
@@ -181,9 +236,19 @@ struct case_t {
 };
 
 // the shapes transposed into the grid layout (arma is column-major;
-// the grid is row-major dof-major)
+// the grid is row-major dof-major). BEAMS carry the known
+// rotation-inflation trap (the AGENTS' "max-abs normalization must
+// match what you resample"): solve_modal normalizes over ALL DOFs,
+// and the Hermite beam's rotations run beta/L larger than the
+// deflections, so the deflection scan sits at ~1/8 scale. the
+// decompose renormalizes when it publishes (resample_beam_shapes);
+// this replicates that: per mode, the deflection grid renormalized
+// to max-abs 1, the modal masses scaled by 1/s^2 (the published
+// convention's mass = 1/s^2). the drive view is normalization-
+// invariant (sg^2/mass cancels), so only absolute-threshold
+// quantities (the reed's loop gain) are affected
 static void grid_from_sol(mlmat::modal::shape_grid_t& grid,
-                          const mlmat::modal::modal_solution_t& sol,
+                          mlmat::modal::modal_solution_t& sol,
                           size_t n_x, size_t n_y, size_t step)
 {
     const size_t n_modes = sol.freqs.size();
@@ -195,6 +260,19 @@ static void grid_from_sol(mlmat::modal::shape_grid_t& grid,
     for (size_t r = 0; r < rows; ++r)
         for (size_t m = 0; m < n_modes; ++m)
             grid.shapes[r * n_modes + m] = sol.shapes(r * step, m);
+    if (step <= 1)
+        return;   // the deflection-only structures are already normalized
+    for (size_t m = 0; m < n_modes; ++m) {
+        double s = 0.0;
+        for (size_t r = 0; r < rows; ++r)
+            s = std::max(s, std::abs(grid.shapes[r * n_modes + m]));
+        if (s > 0.0 && std::abs(s - 1.0) > 1.0e-9) {
+            for (size_t r = 0; r < rows; ++r)
+                grid.shapes[r * n_modes + m] /= s;
+            if (m < sol.masses.size())
+                sol.masses[m] /= s * s;   // mass = 1/s^2, the s that is now 1
+        }
+    }
 }
 
 // the exctest structures, EXACTLY as mlmat.modal-exctest.maxpat
@@ -234,7 +312,7 @@ static bool make_bar(case_t& c)
     if (!mlmat::modal::solve_modal(K, M, 64, 0.15 / 100.0, 0.0, 0.0, c.sol, 2)
             .empty())
         return false;
-    grid_from_sol(c.grid, c.sol, 64, 0, 2);
+    grid_from_sol(c.grid, c.sol, 33, 0, 2);   // 33 deflection rows
     return true;
 }
 
@@ -310,8 +388,10 @@ int main()
     const double pick_pos[5][2] = { { 0.5, 0.5 }, { 0.5, 0.5 }, { 0.5, 0.5 },
                                     { 0.5, 0.5 }, { 0.5, 0.5 } };
 
-    std::printf("%-10s %10s %10s %10s\n", "structure", "strike", "hammer", "bow");
-    double strike_lvl[5], hammer_lvl[5], bow_lvl[5];
+    std::printf("%-10s %10s %10s %10s %10s %10s %10s\n", "structure", "strike",
+                "hammer", "bow", "reed(old)", "reed(pin)", "reed@0.3");
+    double strike_lvl[5], hammer_lvl[5], bow_lvl[5], reed_old[5], reed_pin[5],
+        reed030[5];
     for (int c = 0; c < 5; ++c) {
         case_t& cs = cases[c];
 
@@ -336,7 +416,7 @@ int main()
             p.eff_mass = dv.m_eff;
             mlmat::modal::excite_state_t st;
             mlmat::modal::excite_fire(p, st, 1.0 * dv.vscale);
-            hammer_lvl[c] = run_contact(b, dv, p, st, 1.0, false);
+            hammer_lvl[c] = run_contact(b, dv.fgain, p, st, 1.0, false);
         }
 
         // --- the default bow: speed 0.05, pressure 0.3 ---
@@ -352,11 +432,47 @@ int main()
             p.slip_speed = mlmat::modal::drive_slip(dv);
             p.eff_mass = dv.m_eff;
             mlmat::modal::excite_state_t st;
-            bow_lvl[c] = run_contact(b, dv, p, st, 6.0, true);   // the near-lossless string's Helmholtz builds slowly
+            bow_lvl[c] = run_contact(b, dv.fgain, p, st, 6.0, true);   // the near-lossless string's Helmholtz builds slowly
         }
 
-        std::printf("%-10s %10.4f %10.4f %10.4f\n", names[c], strike_lvl[c],
-                    hammer_lvl[c], bow_lvl[c]);
+        // --- the reed at the exctest's mouthpiece position (0.95):
+        // before the pin (fgain 1) and after (round C). on the tube
+        // it SPEAKS (the only sensible reed structure of the five);
+        // elsewhere pos 0.95 is near a node and the reed stays below
+        // threshold -- position physics, not calibration
+        {
+            bank_t b;
+            b.build(cs.sol, cs.grid, 0.95, 0.5, pick_pos[c][0], pick_pos[c][1]);
+            reed_old[c] = run_reed(b, 8.0, 3.0, 6.0, false);
+            reed_pin[c] = run_reed(b, 8.0, 3.0, 6.0, true);
+        }
+
+        // --- the reed at a COUPLED position (per structure -- the
+        // free-free bar's fundamental antinodes are the middle and
+        // the ends, so 0.3 is near ITS node) with pressure 4 --
+        // inside the playing window (threshold ~0.4*stiff at an
+        // antinode, more at weaker coupling; CLOSING at stiff 8 --
+        // pressure past stiff seats the reed dead, physical). the
+        // pinned reed should speak at the strike reference wherever
+        // it has coupling: the sign bug (the string's NEGATIVE shape
+        // value at 0.3 flipping d_scale) silenced string/bar/plate
+        // in Max before the fix
+        {
+            // per structure: the bar's free-free fundamental is
+            // cosh-dominated -- the shape PLUNGES from the tip
+            // (0.4% of it at 10% along the bar), so the reed's
+            // coupled position there is essentially the tip itself
+            double rx = 0.3;
+            if (c == 1)
+                rx = 0.0;   // the bar's tip
+            bank_t b;
+            b.build(cs.sol, cs.grid, rx, 0.5, pick_pos[c][0], pick_pos[c][1]);
+            reed030[c] = run_reed(b, 8.0, 4.0, 6.0, true);
+        }
+
+        std::printf("%-10s %10.4f %10.4f %10.4f %10.4f %10.4f %10.4f\n", names[c],
+                    strike_lvl[c], hammer_lvl[c], bow_lvl[c], reed_old[c],
+                    reed_pin[c], reed030[c]);
     }
 
     // the strike reference must be O(1) everywhere (the coupling-sum
@@ -394,6 +510,24 @@ int main()
     // flatness bound reflects the fix, not perfection -- the Max
     // table decides if more tuning is warranted
     check(spread(bow_lvl) <= 8.0, "bow level flat across structures");
+
+    // the round-C pin: the tube's reed (the speaking case) lands in
+    // the strike ballpark, and no structure runs away (the
+    // sub-threshold rows are position physics -- pos 0.95 is near a
+    // node off the tube)
+    check(reed_pin[3] > 0.125 * strike_lvl[3] && reed_pin[3] < 4.0 * strike_lvl[3],
+          "tube reed pinned into the strike ballpark");
+    for (int c = 0; c < 5; ++c)
+        check(reed_pin[c] < 4.0 * strike_lvl[c], "no reed runaway");
+
+    // the reed at its coupled position: EVERY structure speaks and
+    // lands in the strike ballpark (the sign fix's regression guard
+    // -- the string's negative shape value at 0.3 used to flip
+    // d_scale and silence it), and none runs away
+    for (int c = 0; c < 5; ++c) {
+        check(reed030[c] > 0.125 * strike_lvl[c] && reed030[c] < 4.0 * strike_lvl[c],
+              "speaking reed at its coupled position lands in the strike ballpark");
+    }
 
     std::printf("%s (%d checks, %d failures)\n",
                 g_failures == 0 ? "ALL PASS" : "FAILURES", g_checks, g_failures);

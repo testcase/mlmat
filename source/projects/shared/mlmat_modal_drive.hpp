@@ -116,6 +116,23 @@ struct drive_constants_t {
     static constexpr double slip = 0.01;
 };
 
+// the round-C wind pins (the reed/lips/jet amplitude pin -- see
+// modal~'s wind branch). the pin splits the read gain (d_scale)
+// from the injection gain (fgain) holding their product -- the loop
+// gain, L=5, the register-key mechanism's anchor -- EXACTLY, so
+// only the sustained LEVEL moves, never the speech threshold or the
+// inter-mode gains.
+struct wind_constants_t {
+    // the strike-equivalent sustained peak at the loudest pickup
+    // (the strike reference reads ~0.7 across structures)
+    static constexpr double level = 0.7;
+    // the oscillation saturates when the read swings to this
+    // fraction of the type's saturation scale (the reed's closing
+    // pressure, the lips' mouth pressure, the jet's drive) --
+    // empirical, pinned by the harness (the tube's reed row)
+    static constexpr double sat = 0.5;
+};
+
 // the per-slot drive view, computed from the bank at the contact
 struct drive_view_t {
     double fgain = 0.0;    ///< engine force -> bank injection gain
