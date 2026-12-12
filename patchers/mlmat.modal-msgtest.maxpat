@@ -9,7 +9,7 @@
             "modernui": 1
         },
         "classnamespace": "box",
-        "rect": [ 108.0, 104.0, 1742.0, 720.0 ],
+        "rect": [ 198.0, 571.0, 1742.0, 720.0 ],
         "bottomtoolbarpinned": 1,
         "description": "mlmat.modal message level test",
         "digest": "Strike and pluck output level comparison across structures with correct per-structure parameters.",
@@ -125,7 +125,7 @@
                     "maxclass": "comment",
                     "numinlets": 1,
                     "numoutlets": 0,
-                    "patching_rect": [ 40.0, 20.0, 1200.0, 33.0 ],
+                    "patching_rect": [ 40.0, -42.0, 1200.0, 33.0 ],
                     "text": "Message level test: strike and pluck at amp 1, auto-normalized by the coupling sum. Bang one decompose at a time (each has its structure's correct parameters), then fire strike and pluck. The peak levels should be within ~10 dB of each other across structures."
                 }
             },

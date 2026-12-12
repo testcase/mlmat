@@ -21,6 +21,7 @@
 #include "c74_min.h"
 #include "../shared/mlmat_jit_symbols.hpp"
 #include "../shared/mlmat_modal_excite.hpp"
+#include "../shared/mlmat_modal_drive.hpp"
 #include <vector>
 #include <cmath>
 #include <algorithm>
@@ -58,6 +59,15 @@ using mlmat::modal::excite_step;
 using mlmat::modal::shape_gains_point;
 using mlmat::modal::shape_gains_windowed;
 using mlmat::modal::shape_grid_view_t;
+using mlmat::modal::drive_view_t;
+using mlmat::modal::drive_contact_view;
+using mlmat::modal::drive_mass;
+using mlmat::modal::drive_stiff;
+using mlmat::modal::drive_damp;
+using mlmat::modal::drive_speed;
+using mlmat::modal::drive_pressure;
+using mlmat::modal::drive_gravity;
+using mlmat::modal::drive_slip;
 
 // =====================================================================
 // the exciters. ONE attribute -- @exciters, a list of types -- plus
@@ -128,30 +138,11 @@ public:
             "The number of signal inputs (minimum 1, the default): each signal inlet drives the model at its own position, configured with the input message (input 2 pos 0.3, input 2 width 0.05) -- the model as a filter with multiple drive points. Input 1 defaults to position 0.25."
         }
     };
-    MIN_DISCUSSION  {"Feed the left (signal) inlet an excitation force: each mode is driven proportionally to the mode shape at <at>strikepos</at>. The pluck message (pluck position amplitude [tilt]) releases a static displacement at that position: amp is the fundamental's displacement and higher modes start (f1/fk)^tilt down. tilt 2.0 (the default) is the interior-displacement release (the physical 1/n^2 spectrum, soft and fingertip-dark); 1.0 is the bridge-transduction balance real string instruments have (their body is driven by the shape slope at the bridge, one power brighter); 0.0 is flat. The strike message injects velocity (a hammer blow) whose modal content is flat in frequency. The output is the sum of the ringing modes weighted by the mode shapes at <at>pickpos</at>. The modes themselves come as matrices from mlmat.modal_decompose: connect its parameter and shape outlets directly to this object's two matrix inlets -- either matrix into either inlet, routing is by content (a 2-, 3- or 4-plane 2d matrix is the parameters; a 1-plane 2d matrix is a 1D shape scan; a 1-plane 3d matrix is a 2D node grid). Membrane and plate shapes are the full 2D node grid, so every mode is strikeable anywhere on the surface: the strike, pick and touch positions are 1 or 2 values -- along the length for 1D structures, (x, y) points on membrane and plate (one value sets x and keeps y, two values set both). Damping lives in the parameter matrix (plane 1), so damping changes mean re-solving or editing the matrix. A live touch (<at>touchpos</at>, <at>touchdepth</at>) emulates a finger resting on the structure: each mode's decay rate gains touchdepth times its squared shape value there, so modes with an antinode at the touch are choked and modes with a node keep ringing -- a harmonic touch. <at>transpose</at> retunes the whole bank uniformly, what a tension change does, applied to the ringing sound. Modes whose shape amplitude at the strike position is (near) zero are skipped from synthesis, and decayed modes fall out of the active list: cost tracks the actual ring. The parameter matrix carries the modal masses on plane 2 (mlmat.modal_decompose publishes them), which anchor the physical objects, and the tone-hole dissipation on plane 3 (plane 1 holds the total decay), from which the reed derives its calibration constant "
-"-- the loss-free fundamental's impedance, the instrument constant that keeps the reed's loop gain physical across fingerings. EXCITERS: <at>exciters</at> takes the exciter types as a list in index order (@exciters bow reed disturb2), the list is set at instantiation and is the roster's only home (live growth: the ex message's auto-extend). "
-"The types: bounce (a free mass resting on the structure, rattling under gravity -- mass in grams, felt stiffness stiff in N/mm), hammer (fired once: ex index fire m/s, or "
-"the strike message fires the first -- the amplitude is the impact velocity), gravstrike (a hammer that keeps falling back), disturb and disturb2 (fixed barriers dist mm off the "
-"rest plane -- a buzz, one- or two-sided), bow (friction-coupled: speed m/s, pressure N; the self-oscillation lives near slip speed, so bow speed around 0.02 to 0.1 works), reed "
-"(the clarinet family: a pressure-controlled valve -- mouth pressure pressure in kPa against the reed's closing pressure stiff in kPa, at pos near 1 for a stopped tube, the sealed "
-"end where the pressure antinode and the mouthpiece are; it is silent below a threshold near a third of the closing pressure except for a faint breath noise, plays the tube's own "
-"resonances over the playing range, and past the closing pressure an established tone keeps flapping -- the beat regime -- until the mouth pressure exceeds it plus the tone's own "
-"swing), lips (the brass family: a unilateral mass-spring valve that mouth pressure OPENS -- stiff is the lip resonance frequency in Hz, the tension: the lip valve locks onto the "
-"pipe resonance nearest it, one control walking the harmonic series of an open pipe, the bugle; the played pitch bends between the lip setting and the pipe mode, exactly how real "
-"players lip notes; couple at pos 0.5, the open pipe's pressure antinode -- the open pipe's ends are pressure NODES), and jet (the flute family: an air jet crossing the embouchure, "
-"delayed by dist over speed -- jet speed selects the register, each pipe mode speaks in its own speed band, and pulls the pitch between locks; pressure is the blowing drive, the "
-"loudness and breathiness). Configure any exciter by index with the ex message: ex 2 type reed, ex 2 pos 0.98, ex 2 pressure 4 -- a type change is live, addressing beyond the current "
-"count creates the slots, and the unit clamps and conversions (grams, N/mm, mm) live in the message. The object couples through the mode shapes at pos averaged over a spatial window "
-"width (a felt face, a fingertip: modes shorter than the window are suppressed). dump reports the COMPLETE state out the dumpout -- the exciters, every pickup, every "
-"signal input, and the globals (touch, Mass, transpose, gain, strikepos) -- as relayable messages: route the dumpout back into the inlet to recall the "
-"state, or through coll to store it. The same state travels as ONE dictionary: dumpdict emits it out the dumpout (catch it with a dict object, "
-"store it, morph it, write it to a file) and the dictionary message (a dict object's outlet, or the dict message with a registered name) applies it back -- the sections "
-"(ex, pickups, inputs, globals) are optional, and every entry routes through the same clamps and conversions as the message grammar. The instantiation arguments: the first is the number of PICKUP OUTPUTS (default 1; mlmat.modal~ 4 makes four), "
-"the second the number of SIGNAL INPUTS (default 1; each drives the model at its own position -- the input message: input 2 pos 0.3 -- so the model "
-"works as a filter with multiple drive points; input 1 defaults to position 0.25; input 2 gain 0.3 trims a source's level against its neighbors, the "
-"balance knob when a click sits beside continuous noise or a loud self-oscillating exciter). The inlet order is signal 1..N, then the two matrix inlets; every "
-"pickup is placed with the pickup message (pickup 2 pos 0.7 0.5, pickup 2 width 0.05 -- a wide pickup face). With a 2-plane parameter matrix "
-"(no mass plane) the objects still run but the physical units are nominal."};
+    MIN_DISCUSSION  {"A bank of damped resonators fed from mlmat.modal_decompose: connect its parameter and shape outlets here (either matrix into either inlet; routing is by content). "
+    "Sound arrives three ways: the signal inlets (the model as a filter, each driving the structure at its own position), the pluck and strike one-shots, and the physical exciters taken in <at>exciters</at> and configured per index with the ex message. "
+    "Sound leaves at the pickup outlets, one transducer per position (the pickup message). Positions are one value along 1D structures, an (x, y) point on membrane and plate. "
+    "Damping lives in the parameter matrix; the live performance controls are the touch (a finger resting on the structure), the Mass object, and transpose (uniform retuning). "
+    "The complete state reports out the dumpout -- dump as relayable messages, dumpdict as one dictionary -- and recalls verbatim through the inlet."};
 
     // --- the pickup state. DECLARED HERE, BEFORE THE ATTRIBUTES:
     // min runs each attribute's DEFAULT through its setter at
@@ -226,6 +217,19 @@ public:
     std::vector<double> m_ex_fex { k_ex_slots };
     std::atomic<int> m_ex_fire_flag[k_ex_slots];   // consumed at vector boundaries
     double m_ex_fire_vel[k_ex_slots] = { 0.0 };
+    std::atomic<bool> m_ex_mute { false };   // the mute gate: muted slots stay built but leave the active list
+    // per-slot gates (the active 0/1 messages): default on. a gated-off
+    // slot leaves the active list exactly like the global mute --
+    // type, params and state untouched, instant restore
+    std::atomic<bool> m_ex_gate[k_ex_slots];
+    // the DRIVE view (round B): the contact exciters' engine-unit
+    // scaling, per slot, rebuilt with the slot (audio-side, written
+    // in the build block, read in the sample loop). fgain multiplies
+    // the engine's returned force at injection; vscale converts the
+    // user's trigger velocity. the wind exciters keep fgain 1 (their
+    // d_scale calibration is physical until round C)
+    double m_ex_fgain[k_ex_slots] = { 1.0 };
+    double m_ex_vscale[k_ex_slots] = { 1.0 };
 
     // the dumpout outlet (created in the constructor AFTER the
     // pickup outlets, so it lands rightmost -- member-declared
@@ -240,7 +244,7 @@ public:
     // would race reallocation)
     attribute<std::vector<number>> strikepos { this, "strikepos", {0.25, 0.5},
         description {
-            "Excitation position: along the length for 1D structures, an (x, y) point for membrane and plate. One value sets x and keeps y; two values set both."
+            "The strike event's position: along the length for 1D structures, an (x, y) point for membrane and plate. One value sets x and keeps y; two values set both. The strike message fires here."
         },
         range {0.0, 1.0},
         setter { MIN_FUNCTION {
@@ -250,6 +254,29 @@ public:
                 ? std::max(0.0, std::min(1.0, static_cast<double>(args[1]))) : m_strike_y;
             m_strike_x = x;
             m_strike_y = y;
+            return {atom(x), atom(y)};
+        } }
+    };
+
+    // the pluck event's own position (the user's design: each event
+    // owns its position attribute -- a favorite pluck point and a
+    // separate strike point, no attribute traffic between events).
+    // the mirrors are DECLARED BEFORE the attribute (min runs the
+    // default through the setter at member-construction time)
+    double m_pluck_x = 0.25;
+    double m_pluck_y = 0.5;
+    attribute<std::vector<number>> pluckpos { this, "pluckpos", {0.25, 0.5},
+        description {
+            "The pluck event's position: along the length for 1D structures, an (x, y) point for membrane and plate. One value sets x and keeps y; two values set both. The pluck message fires here."
+        },
+        range {0.0, 1.0},
+        setter { MIN_FUNCTION {
+            const double x = args.size() > 0
+                ? std::max(0.0, std::min(1.0, static_cast<double>(args[0]))) : m_pluck_x;
+            const double y = args.size() > 1
+                ? std::max(0.0, std::min(1.0, static_cast<double>(args[1]))) : m_pluck_y;
+            m_pluck_x = x;
+            m_pluck_y = y;
             return {atom(x), atom(y)};
         } }
     };
@@ -345,23 +372,22 @@ public:
     // mlmat.scratch_symattr proved attr_offset_new with custom
     // callbacks receives MULTI-SYMBOL values from the @-args
     // parser (N = 3 of 3), so the list is now a real attribute
-    // with no min-api changes.) the list creates the exciters
-    // (live-changeable: appending starts new slots at defaults,
-    // existing slots keep their configured state, removal kills
-    // the tail); the ex message configures each by index; the
-    // dumpout reports everything
+    // with no min-api changes.) the list creates the exciters AT
+    // INSTANTIATION and the roster is then FIXED: no adding, no
+    // removing, no retyping, by any means (the user's roster-lock
+    // design). the ex message configures the slots' parameters and
+    // gates (active 0/1) only; a slot's type comes from this list and
+    // nowhere else; the dict carries the list as an identity card and
+    // is refused when it does not match the object
     //
     // the setter logic, shared by the C callback -- the NEW form
     // only: the list arrives as one symbol ATOM PER TYPE (the
     // pre-C-attribute workaround -- a single quoted symbol,
     // space-parsed -- was removed at the user's direction; the
     // four patches that used it were migrated to the unquoted
-    // list the same round). THE ROSTER IS FIXED AT INSTANTIATION:
-    // the list is the box declaration's business, live roster
-    // growth is the ex message's auto-extend (which the dump
-    // recall already uses -- its ex i type lines rebuild the
-    // roster without the exciters line), and the user's review
-    // called the "may change at any time" claim wrong
+    // list the same round). fresh slots are born at their TYPE's
+    // defaults (see birth_defaults -- pressure 0 everywhere it
+    // exists, so a fresh roster is silent until driven)
     bool m_exciters_locked = false;
 
     // the lock timer: fires on the next scheduler pass after
@@ -378,13 +404,58 @@ public:
         }
     };
 
+    // the per-type BIRTH defaults: a fresh slot's parameters when
+    // the @exciters list is parsed. the principle: any parameter
+    // that MAKES sound defaults to silent -- pressure 0 everywhere
+    // it exists (the bow lifted, the reed un-blown, the lips
+    // un-blown, the jet off); everything else starts at the type's
+    // working values (the demo patches' numbers). the contacts
+    // (bounce, hammer, gravstrike, disturb, disturb2) already live
+    // on the ex_slot_t defaults
+    static ex_slot_t birth_defaults(int type)
+    {
+        ex_slot_t m {};
+        m.type = type;
+        switch (static_cast<excite_type>(type)) {
+        case excite_type::bow:
+            m.speed = 0.05;     // m/s
+            m.pressure = 0.0;   // lifted -- silent until pressed
+            break;
+        case excite_type::reed:
+            m.stiff = 8.0;      // kPa closing pressure (soft cane)
+            m.mass = 1.0e-6;    // kg: the 0.001 g floor reads STATIC
+            m.pressure = 0.0;   // un-blown
+            break;
+        case excite_type::lips:
+            m.stiff = 480.0;    // Hz lip resonance (the trumpet's)
+            m.mass = 1.0e-4;    // kg (0.1 g, the trumpet's)
+            m.damp = 0.03;      // damping ratio
+            m.pressure = 0.0;   // un-blown
+            break;
+        case excite_type::disturb:
+        case excite_type::disturb2:
+            m.dist = 0.05;      // drive thousandths: a rattle gap at 5%
+                                // of full swing (the mm reading is gone
+                                // -- see mlmat_modal_drive.hpp)
+            break;
+        case excite_type::jet:
+            m.speed = 8.0;      // m/s (the flute's)
+            m.dist = 0.01;      // m: the 10 mm embouchure (the flute's)
+            m.pressure = 0.0;   // off
+            break;
+        default:
+            break;
+        }
+        return m;
+    }
+
     void set_exciters_from_atoms(long ac, const max::t_atom* av)
     {
         if (m_exciters_locked) {
             cerr << "exciters is set at instantiation only -- the "
-                    "roster is fixed (the ex message's auto-extend "
-                    "adds exciters live; dump recall rebuilds "
-                    "through it)" << endl;
+                    "roster is fixed (types come from the box "
+                    "declaration; the ex message configures the "
+                    "slots' parameters and gates)" << endl;
             return;
         }
         std::vector<symbol> toks;
@@ -399,18 +470,18 @@ public:
         for (const auto& ts : toks) {
             if (n >= k_ex_slots)
                 break;
-            // fresh slots start at defaults; existing keep state
-            if (n >= m_ex_count)
-                m_ex_slot[n] = ex_slot_t{};
             const int t = ex_type_from_symbol(ts);
             if (t < 0) {
                 cerr << "exciters: unknown type \"" << std::string(ts)
                      << "\" (off, bounce, hammer, gravstrike, disturb, "
                      << "disturb2, bow, reed, lips, jet)" << endl;
-                m_ex_slot[n].type = static_cast<int>(excite_type::off);
-            } else {
-                m_ex_slot[n].type = t;
             }
+            const int tt = t < 0 ? static_cast<int>(excite_type::off) : t;
+            // fresh slots are born at the TYPE's defaults; existing
+            // slots keep their configured state
+            if (n >= m_ex_count)
+                m_ex_slot[n] = birth_defaults(tt);
+            m_ex_slot[n].type = tt;
             ++n;
         }
         m_ex_count = n;   // LAST (the audio reads it first)
@@ -441,7 +512,8 @@ public:
               "The exciter types, a list in index order (off, bounce, hammer, gravstrike, disturb, disturb2, bow, reed, lips, jet).",
               "The exciter types, a list in index order, one symbol per type: @exciters bow reed disturb2. "
               "The types are off, bounce, hammer, gravstrike, disturb, disturb2, bow, reed, lips, jet. "
-              "The list is set at instantiation and is the roster's only home -- to add exciters live, address past the count with the ex message (ex 3 type reed extends the roster); the dump recall rebuilds through the same auto-extend." },
+              "The list is set at instantiation and the roster is then FIXED: no adding, removing or retyping exciters afterwards, by message, dictionary or attribute. "
+              "Each slot is born at its type's defaults (pressure 0 everywhere it exists -- a fresh roster is silent until driven); the ex message configures parameters and gates per index." },
         };
     }
 
@@ -570,6 +642,8 @@ public:
 
         for (auto& f : m_ex_fire_flag)
             f.store(0, std::memory_order_relaxed);
+        for (auto& g : m_ex_gate)
+            g.store(true, std::memory_order_relaxed);   // slots are born on
 
         // lock the exciters roster after the box args are
         // consumed (the zero-delay timer fires on the next
@@ -634,43 +708,43 @@ public:
     };
 
     // --- initial-condition events (applied by the audio thread at
-    // the next vector boundary) ---
+    // the next vector boundary). the POSITION lives in the
+    // attributes (strikepos / pluckpos -- x, or the (x, y) point on
+    // 2D structures); the events carry only the LOUDNESS (and the
+    // pluck's tilt). the position arguments moved out of the
+    // messages at the user's direction: on 2D structures a
+    // "maybe-x maybe-y maybe-amp" argument list is unresolvable
+    // ambiguity, and one position attribute per event is the
+    // recallable home ---
     message<> pluck { this, "pluck",
-        "Releases a static displacement at a position: pluck position amplitude [tilt]. The amplitude is normalized by the coupling sum (the coherent mode content at the event and pickup positions, weighted by the tilt): amp 1 produces peak output of approximately 1.0 (0 dB) at the loudest pickup on any structure. The tilt argument shapes the spectral content: 2 (the default) is the interior static release, 1 the bridge-transduction balance, 0 flat.",
+        "Releases a static displacement at the current pluckpos: pluck amplitude [tilt]. Bare pluck is amp 1, tilt 2. The amplitude is normalized by the coupling sum (the coherent mode content at the event and pickup positions, weighted by the tilt): amp 1 produces peak output of approximately 1.0 (0 dB) at the loudest pickup on any structure. The tilt argument shapes the spectral content: 2 (the default) is the interior static release, 1 the bridge-transduction balance, 0 flat. Extra arguments are an error (the position lives in <at>pluckpos</at>).",
         MIN_FUNCTION {
-            const double pos = args.size() > 0 ? static_cast<double>(args[0]) : m_strike_x;
-            const double amp = args.size() > 1 ? static_cast<double>(args[1]) : 1.0;
+            if (args.size() > 2) {
+                cerr << "pluck takes an optional amplitude and tilt "
+                        "(the position lives in pluckpos)" << endl;
+                return {};
+            }
+            m_pending_amp = args.size() > 0 ? static_cast<double>(args[0]) : 1.0;
             // optional spectral tilt: 2.0 (default) = the interior
             // displacement release (physical 1/n^2); 1.0 = the
             // bridge-transduction balance; 0.0 = flat
-            const double tilt = args.size() > 2 ? static_cast<double>(args[2]) : 2.0;
-            m_pending_pos = pos;
-            m_pending_amp = amp;
-            m_pending_tilt = tilt;
+            m_pending_tilt = args.size() > 1 ? static_cast<double>(args[1]) : 2.0;
+            m_pending_pos = m_pluck_x;
             m_pending_type.store(1, std::memory_order_release);
             return {};
         }
     };
 
     message<> strike { this, "strike",
-        "A hammer blow at a position (strike position amplitude). The amplitude is normalized by the coupling sum (the coherent mode content at the event and pickup positions): amp 1 produces peak output of approximately 1.0 (0 dB) at the loudest pickup on ANY structure. If the first contact object (ex 1) is a hammer or gravstrike, the amplitude is instead its impact velocity in m/s and all the excitation comes from the engine's contact.",
+        "A hammer blow at the current <at>strikepos</at>: strike amplitude. Bare strike is amp 1. The amplitude is normalized by the coupling sum (the coherent mode content at the event and pickup positions): amp 1 produces peak output of approximately 1.0 (0 dB) at the loudest pickup on ANY structure. Extra arguments are an error (the position lives in <at>strikepos</at>).",
         MIN_FUNCTION {
-            const double pos = args.size() > 0 ? static_cast<double>(args[0]) : m_strike_x;
-            const double amp = args.size() > 1 ? static_cast<double>(args[1]) : 1.0;
-            // an armed one-shot object takes the strike as its fire
-            // command: the amplitude is the hammer's impact velocity
-            // (m/s) and ALL the excitation comes from the engine's
-            // contact (the legacy velocity injection would double it)
-            const int ext = m_ex_count > 0 ? m_ex_slot[0].type
-                                          : static_cast<int>(excite_type::off);
-            if (ext == static_cast<int>(excite_type::hammer)
-                || ext == static_cast<int>(excite_type::gravstrike)) {
-                m_ex_fire_vel[0] = amp;
-                m_ex_fire_flag[0].store(1, std::memory_order_release);
+            if (args.size() > 1) {
+                cerr << "strike takes one optional amplitude "
+                        "(the position lives in strikepos)" << endl;
                 return {};
             }
-            m_pending_pos = pos;
-            m_pending_amp = amp;
+            m_pending_amp = args.size() > 0 ? static_cast<double>(args[0]) : 1.0;
+            m_pending_pos = m_strike_x;
             m_pending_type.store(2, std::memory_order_release);
             return {};
         }
@@ -691,6 +765,27 @@ public:
             } else {
                 touchdepth = 0.0;
             }
+            return {};
+        }
+    };
+
+    // mute: a hard gate on every EXCITER, without touching any
+    // state -- audio-side the muted slots simply leave the active
+    // list (their mirrors, gains and contact models keep building,
+    // so unmute is instant and nothing falls out of date). the
+    // signal inputs and the pluck/strike messages stay live: this
+    // gates the physical objects, not the object
+    message<> mute_msg { this, "mute",
+        "Silences every exciter without touching their state: unmute restores instantly. The signal inputs and the pluck and strike messages stay live.",
+        MIN_FUNCTION {
+            m_ex_mute.store(true, std::memory_order_relaxed);
+            return {};
+        }
+    };
+    message<> unmute_msg { this, "unmute",
+        "Restores the exciters after mute (slot state and parameters are untouched).",
+        MIN_FUNCTION {
+            m_ex_mute.store(false, std::memory_order_relaxed);
             return {};
         }
     };
@@ -782,11 +877,13 @@ public:
     // and boundary conversions were invisible to the message
     // path's documentation; the jet's speed clamp lived as an
     // attribute range and cost a debugging session). addressing a
-    // slot beyond the current count extends the count (the new
-    // slots off until typed) -- the ex message can create
-    // exciters without touching @exciters
+    // the slot CONFIGURATOR: the roster (count and types) is fixed at
+    // instantiation by @exciters; this message owns the parameters,
+    // the per-slot gates (active 0/1) and the trigger event. types are
+    // not settable here (the old type branch and the auto-extend came
+    // out with the roster-lock round)
     message<> ex_msg { this, "ex",
-        "Configures one exciter by index (ex 1 ... for the first): ex index type bow (off, bounce, hammer, gravstrike, disturb, disturb2, bow, reed, lips, jet -- a type change is live, the new object keeps its position), ex index pos x y (one value sets x, two set both), ex index width w (the spatial window), ex index mass g, ex index stiff (N/mm for contacts, kPa closing pressure for the reed, lip frequency Hz for the lips), ex index damp (N s/m; the lips read it as a damping ratio), ex index stroke mm, ex index dist mm, ex index speed m/s, ex index pressure (N for the bow, kPa mouth pressure for reed and lips, the drive for the jet), ex index fire m/s (a one-shot impact velocity, an event), ex index off (removes the object's excitation). See dumpexciters to read the full state.",
+        "Configures one exciter by index (ex 1 ... is the first; the roster itself is fixed at instantiation by <at>exciters</at>). Universal, on every type: ex index active 0 or 1 gates the slot's processing (0 silences it without touching its parameters, 1 restores it instantly); ex index pos x y places the contact (one value sets x, two set both); ex index width w is its spatial window (0 is a point). Type-specific parameters, one meaning per type. The contact exciters (bounce, hammer, gravstrike, disturb, disturb2, bow) take structure-relative drive units, like strike's amp -- the same numbers land at the same level on ANY structure: mass (relative to the structure at the contact; 5 is a mallet), stiff (relative felt hardness, thud to click), damp, stroke and dist (thousandths of the full swing), speed (the bow's loudness: the sustained amplitude is roughly speed times 2 pi), pressure (the bow's grip; 0 lifts it), and the trigger velocity is in the same drive units. The wind exciters keep physical units: mass grams for the reed and lips (0 selects the static reed), stiff the kPa closing pressure for the reed and the lip resonance in Hz for the lips, damp N s/m (the lips read it as a damping ratio), dist mm the jet's embouchure length, speed m/s, and pressure the kPa mouth pressure for reed and lips, the blowing drive for the jet. The one event: ex index trigger velocity fires a hammer or gravstrike once (bare trigger fires at velocity 1; inactive or muted slots refuse it with a console notice). Indices past the roster are an error (no adding or removing exciters), unrecognized messages are an error, and every value is clamped and unit-converted here identically however it arrives (message, dictionary, or dump recall). See the dump message to read the full state.",
         MIN_FUNCTION {
             if (args.size() < 2)
                 return {};
@@ -798,31 +895,42 @@ public:
             }
             const size_t s = static_cast<size_t>(i) - 1;
             const auto what = static_cast<symbol>(args[1]);
-            // auto-extend: addressing beyond the count creates the
-            // intermediate slots (off) and this one
+            // the roster is FIXED: no auto-extend, no adding (the old
+            // auto-extend created dead off slots and let the roster
+            // drift from the box declaration)
             if (s >= m_ex_count) {
-                for (size_t j2 = m_ex_count; j2 <= s; ++j2)
-                    m_ex_slot[j2] = ex_slot_t{};
-                m_ex_count = s + 1;   // LAST (the audio reads count first)
+                cerr << "exciters: no slot " << i
+                     << " (the list is set at instantiation: @exciters ...)"
+                     << endl;
+                return {};
             }
             ex_slot_t& m = m_ex_slot[s];
-            const double v = args.size() > 2 ? static_cast<double>(args[2]) : 0.0;
+            // type-safe: convert only numeric atoms. a bare
+            // static_cast<double>(args[2]) on a SYMBOL atom runs
+            // atom_getfloat on it, which posts "bad number" to the
+            // console for every symbol-valued argument -- including
+            // the type message, whose third argument is ALWAYS a
+            // symbol (found in the exciter calibration round: every
+            // ex N type change posted a spurious error while
+            // silently working)
+            const auto numeric_arg = [](const atom& a, double dflt) {
+                return (a.a_type == c74::max::A_FLOAT || a.a_type == c74::max::A_LONG)
+                    ? static_cast<double>(a) : dflt;
+            };
+            const double v = args.size() > 2 ? numeric_arg(args[2], 0.0) : 0.0;
             auto clampv = [](double x, double lo, double hi) {
                 return std::max(lo, std::min(hi, x));
             };
-            if (what == symbol("type")) {
-                if (args.size() > 2) {
-                    const auto ts = static_cast<symbol>(args[2]);
-                    const int t = ex_type_from_symbol(ts);
-                    if (t < 0) {
-                        cerr << "ex: unknown type \"" << std::string(ts)
-                             << "\"" << endl;
-                        return {};
-                    }
-                    m.type = t;
+            if (what == symbol("active")) {
+                // the per-slot GATE (0/1): deactivating silences the
+                // slot's processing without touching its type,
+                // parameters or state -- the slot simply leaves the
+                // audio active list, so reactivating is instant
+                if (args.size() < 3) {
+                    cerr << "ex: active needs a value (0 or 1)" << endl;
+                    return {};
                 }
-            } else if (what == symbol("off")) {
-                m.type = static_cast<int>(excite_type::off);
+                m_ex_gate[s].store(v != 0.0, std::memory_order_relaxed);
             } else if (what == symbol("pos")) {
                 if (args.size() > 2)
                     m.pos_x = clampv(static_cast<double>(args[2]), 0.0, 1.0);
@@ -850,46 +958,74 @@ public:
                 m.speed = clampv(v, 0.0, 100.0);
             } else if (what == symbol("pressure")) {
                 m.pressure = clampv(v, 0.0, 100.0);
-            } else if (what == symbol("fire")) {
-                m_ex_fire_vel[s] = v;
+            } else if (what == symbol("trigger")) {
+                // one-shots only (hammer, gravstrike). bare trigger
+                // fires at 1 m/s -- the old bare fire launched the
+                // object at 0 m/s and a gravityless hammer at rest
+                // never moved: total silence (the exctest round)
+                if (m.type != static_cast<int>(excite_type::hammer)
+                    && m.type != static_cast<int>(excite_type::gravstrike)) {
+                    cerr << "trigger ignored: ex " << i
+                         << " is not a one-shot (hammer, gravstrike)" << endl;
+                    return {};
+                }
+                if (m_ex_mute.load(std::memory_order_relaxed)) {
+                    cerr << "trigger ignored: the exciters are muted (unmute first)"
+                         << endl;
+                    return {};
+                }
+                if (!m_ex_gate[s].load(std::memory_order_relaxed)) {
+                    cerr << "trigger ignored: ex " << i << " is not active (ex "
+                         << i << " active 1 first)" << endl;
+                    return {};
+                }
+                m_ex_fire_vel[s] = args.size() > 2 ? v : 1.0;
                 m_ex_fire_flag[s].store(1, std::memory_order_release);
+            } else {
+                // the catch-all: an unrecognized submessage is an
+                // ERROR, never a silent no-op (ex 1 foo bar used to
+                // fall through the chain without a word -- and the
+                // removed type branch taught users that errors on
+                // ex N type were cosmetic; unknown is unknown)
+                cerr << "ex: unknown message \"" << std::string(what)
+                     << "\" (pos, width, mass, stiff, damp, stroke, "
+                        "dist, speed, pressure, active, trigger -- the "
+                        "types live in @exciters)" << endl;
             }
             return {};
         }
     };
 
-    // the dumpout: the exciter state report. dumpexciters emits the
-    // full state as a stream of messages in the ex grammar (the
-    // @exciters list first, then every parameter), so relaying the
-    // dumpout back into the inlet recalls the state verbatim --
-    // route it through a coll for storage. this is the
-    // inspection/state story that replaces forty attributes
-    // the dump: the COMPLETE state out the dumpout as
-    // self-recalling messages (relay the dumpout back into the
-    // inlet to restore everything -- route through coll to store).
-    // covers: the exciters (the list + every ex parameter), the
-    // pickups, the signal inputs, and the global attributes
-    // (touch, Mass object, transpose, gain, strikepos)
+    // the dump: the COMPLETE state out the dumpout as self-recalling
+    // messages, every line prefixed state so the patch can route the
+    // dumpout's two traffics at one router ([route state dictionary]:
+    // the state stream back into the inlet or into coll, the dict into
+    // a dict object). the inlet accepts the prefix back (the state
+    // message strips and re-dispatches), so relay recall works
+    // through the router. the roster (types) is NOT here: it is fixed
+    // at instantiation by the box declaration, so it is not
+    // recallable -- the list's home is the object box and the output
+    // dictionary (dumpdict). covers: the per-slot active gate (0/1)
+    // and every ex parameter, the pickups, the signal inputs, and the
+    // global attributes (touch, Mass object, transpose, gain,
+    // strikepos)
     message<> dump { this, "dump",
-        "Reports the complete state out the dumpout. Everything in the relayable ex/pickup/input grammar or as attribute messages: the exciters list, every exciter's ex parameters, every pickup's position and window, every input's position, window and gain trim, and the global attributes (touch, Mass, transpose, gain, strikepos). Relay the dumpout back into the inlet to recall the state; route through coll to store it.",
+        "Reports the complete state out the dumpout, every line prefixed with state: state ex i active 0/1, state ex i pos x y, state pickup i pos x y, state input i gain g, state touchpos x y, and so on. The prefix makes the dumpout routable: [route state dictionary] splits the state stream from dumpdict's dictionary line, and the inlet accepts the state prefix back, so relaying the dumpout through a router into the inlet recalls the state; route through coll to store it. Everything is in the relayable ex/pickup/input grammar or as attribute messages: every exciter's active gate (0/1) and ex parameters, every pickup's position and window, every input's position, window and gain trim, and the global attributes (touch, Mass, transpose, gain, strikepos). The exciters themselves (types, count) are fixed at instantiation and are not part of the dump -- they live in the object box and in the output dictionary (dumpdict).",
         MIN_FUNCTION {
             const size_t n = m_ex_count;
-            // the exciters list line first (relay recall restores
-            // the count)
-            atoms list { atom("exciters") };
-            for (size_t s = 0; s < n; ++s)
-                list.push_back(atom(ex_type_name(m_ex_slot[s].type)));
-            m_dumpout->send(list);
             for (size_t s = 0; s < n; ++s) {
                 const ex_slot_t& m = m_ex_slot[s];
                 const long idx = static_cast<long>(s) + 1;
                 const bool windish = m.type == static_cast<int>(excite_type::reed)
                                   || m.type == static_cast<int>(excite_type::lips);
                 auto send_line = [&](atoms line) {
-                    line.insert(line.begin(), { atom("ex"), atom(idx) });
+                    line.insert(line.begin(),
+                        { atom("state"), atom("ex"), atom(idx) });
                     m_dumpout->send(line);
                 };
-                send_line({ atom("type"), atom(ex_type_name(m.type)) });
+                send_line({ atom("active"),
+                            atom(m_ex_gate[s].load(std::memory_order_relaxed)
+                                     ? 1.0 : 0.0) });
                 send_line({ atom("pos"), atom(m.pos_x), atom(m.pos_y) });
                 send_line({ atom("width"), atom(m.width) });
                 send_line({ atom("mass"), atom(m.mass * 1.0e3) });          // kg -> g
@@ -906,33 +1042,61 @@ public:
             // argument is the recall)
             for (size_t p = 0; p < m_n_pickups; ++p) {
                 const long idx = static_cast<long>(p) + 1;
-                m_dumpout->send({ atom("pickup"), atom(idx), atom("pos"),
-                                  atom(m_pick_x[p]), atom(m_pick_y[p]) });
-                m_dumpout->send({ atom("pickup"), atom(idx), atom("width"),
-                                  atom(m_pick_w[p]) });
+                m_dumpout->send({ atom("state"), atom("pickup"), atom(idx),
+                                  atom("pos"), atom(m_pick_x[p]), atom(m_pick_y[p]) });
+                m_dumpout->send({ atom("state"), atom("pickup"), atom(idx),
+                                  atom("width"), atom(m_pick_w[p]) });
             }
             // the signal inputs (same: the count is the second
             // instantiation argument)
             for (size_t j = 0; j < m_n_inputs; ++j) {
                 const long idx = static_cast<long>(j) + 1;
-                m_dumpout->send({ atom("input"), atom(idx), atom("pos"),
-                                  atom(m_input_x[j]), atom(m_input_y[j]) });
-                m_dumpout->send({ atom("input"), atom(idx), atom("width"),
-                                  atom(m_input_w[j]) });
-                m_dumpout->send({ atom("input"), atom(idx), atom("gain"),
-                                  atom(m_input_g[j]) });
+                m_dumpout->send({ atom("state"), atom("input"), atom(idx),
+                                  atom("pos"), atom(m_input_x[j]), atom(m_input_y[j]) });
+                m_dumpout->send({ atom("state"), atom("input"), atom(idx),
+                                  atom("width"), atom(m_input_w[j]) });
+                m_dumpout->send({ atom("state"), atom("input"), atom(idx),
+                                  atom("gain"), atom(m_input_g[j]) });
             }
             // the globals, as their attribute messages (each is
             // settable by message -- relay restores them)
-            m_dumpout->send({ atom("touchpos"), atom(m_touch_x), atom(m_touch_y) });
-            m_dumpout->send({ atom("touchdepth"), atom(static_cast<double>(touchdepth)) });
-            m_dumpout->send({ atom("touchwidth"), atom(static_cast<double>(touchwidth)) });
-            m_dumpout->send({ atom("masspos"), atom(m_massobj_x), atom(m_massobj_y) });
-            m_dumpout->send({ atom("mass"), atom(static_cast<double>(mass)) });
-            m_dumpout->send({ atom("masswidth"), atom(static_cast<double>(masswidth)) });
-            m_dumpout->send({ atom("transpose"), atom(static_cast<double>(transpose)) });
-            m_dumpout->send({ atom("gain"), atom(static_cast<double>(gain)) });
-            m_dumpout->send({ atom("strikepos"), atom(m_strike_x), atom(m_strike_y) });
+            m_dumpout->send({ atom("state"), atom("touchpos"),
+                              atom(m_touch_x), atom(m_touch_y) });
+            m_dumpout->send({ atom("state"), atom("touchdepth"),
+                              atom(static_cast<double>(touchdepth)) });
+            m_dumpout->send({ atom("state"), atom("touchwidth"),
+                              atom(static_cast<double>(touchwidth)) });
+            m_dumpout->send({ atom("state"), atom("masspos"),
+                              atom(m_massobj_x), atom(m_massobj_y) });
+            m_dumpout->send({ atom("state"), atom("mass"),
+                              atom(static_cast<double>(mass)) });
+            m_dumpout->send({ atom("state"), atom("masswidth"),
+                              atom(static_cast<double>(masswidth)) });
+            m_dumpout->send({ atom("state"), atom("transpose"),
+                              atom(static_cast<double>(transpose)) });
+            m_dumpout->send({ atom("state"), atom("gain"),
+                              atom(static_cast<double>(gain)) });
+            m_dumpout->send({ atom("state"), atom("strikepos"),
+                              atom(m_strike_x), atom(m_strike_y) });
+            m_dumpout->send({ atom("state"), atom("pluckpos"),
+                              atom(m_pluck_x), atom(m_pluck_y) });
+            return {};
+        }
+    };
+
+    // the dump lines' prefix, accepted back: strips "state" and
+    // re-dispatches the rest through the same message machinery the
+    // dictionary front-end uses, so every clamp and unit conversion
+    // applies identically however the line arrives (bare message,
+    // relayed dump line, or coll recall)
+    message<> state_msg { this, "state",
+        "Accepts a dump line back: state ex 2 active 1 behaves exactly like ex 2 active 1 sent to the inlet. The dump message prefixes every line with state so [route state dictionary] can split the dumpout's state stream from the dict; relay the state outlet back into the inlet to recall the state.",
+        MIN_FUNCTION {
+            if (args.empty())
+                return {};
+            const symbol what = static_cast<symbol>(args[0]);
+            atoms rest(args.begin() + 1, args.end());
+            try_call(std::string(what), rest);
             return {};
         }
     };
@@ -970,60 +1134,108 @@ public:
             return false;
         };
 
-        // "ex": AUTHORITATIVE -- it resets the slot list (the dict
-        // is the state, not an overlay), then applies each entry,
-        // the type FIRST so the type-aware conversions (stiff's
-        // kPa/Hz/N-mm rekeys) see the NEW type. gaps become off
-        // slots; the index range is the same 1..16 cap as ex
+        // THE EXCITERS LIST: the dict's identity card. the roster is
+        // fixed at instantiation, so a dict applies only to the
+        // object it was made for: the list must be present and match
+        // exactly (count and types, in order). anything else refuses
+        // the WHOLE dict -- nothing at all is configured
+        {
+            atoms listv;
+            const bool have = get_atoms(d, "exciters", listv);
+            bool match = have && listv.size() == m_ex_count;
+            if (match) {
+                for (size_t s2 = 0; s2 < m_ex_count; ++s2) {
+                    const atom& a = listv[s2];
+                    const symbol want = a.a_type == c74::max::A_SYM
+                        ? static_cast<symbol>(a) : symbol("");
+                    if (want != symbol(ex_type_name(m_ex_slot[s2].type))) {
+                        match = false;
+                        break;
+                    }
+                }
+            }
+            if (!have || !match) {
+                atoms mine;
+                exciters_as_atoms(mine);
+                std::ostringstream msg;
+                msg << "dictionary rejected: ";
+                if (!have)
+                    msg << "no exciters list";
+                else {
+                    msg << "exciters (";
+                    for (const auto& a : listv)
+                        msg << " " << (a.a_type == c74::max::A_SYM
+                                            ? std::string(static_cast<symbol>(a))
+                                            : "?");
+                    msg << " )";
+                }
+                msg << (have ? " do not match this object's"
+                             : " (required); this object's")
+                    << " exciters (";
+                for (const auto& a : mine)
+                    msg << " " << std::string(static_cast<symbol>(a));
+                msg << " )";
+                cerr << msg.str() << endl;
+                return;
+            }
+        }
+
+        // "ex": AUTHORITATIVE over the PARAMETERS (the roster itself
+        // is untouched -- the exciters validation above guarantees
+        // the match). every existing slot resets to its type's birth
+        // defaults with its gate on, then the entries apply (the dict
+        // is the state: a slot the dict does not mention ends at its
+        // birth state, not its previous state)
         if (max::dictionary_getdictionary(d, max::gensym("ex"),
                                           reinterpret_cast<max::t_object**>(&sub))
                 == c74::max::MAX_ERR_NONE && sub) {
-            for (auto& s : m_ex_slot)
-                s = ex_slot_t{};
-            m_ex_count = 0;   // the ex dispatches below re-extend it
+            for (size_t s2 = 0; s2 < m_ex_count; ++s2) {
+                m_ex_slot[s2] = birth_defaults(m_ex_slot[s2].type);
+                m_ex_gate[s2].store(true, std::memory_order_relaxed);
+            }
             long n = 0;
             max::t_symbol** keys = nullptr;
             if (max::dictionary_getkeys_ordered(sub, &n, &keys)
                     == c74::max::MAX_ERR_NONE) {
                 // min::symbol has no std::hash, so a plain array
-                // with std::find (eleven entries, called at
-                // main-thread message rate -- linear is fine)
+                // with std::find (called at main-thread message rate
+                // -- linear is fine). trigger is deliberately absent:
+                // events are not state (the dump is state-only too).
+                // "type" is deliberately absent too: types are not
+                // parameters (they live in the exciters list, the
+                // identity card above), so a type entry lands in the
+                // unknown-parameter error below -- it does not
+                // understand it, the same as any other bad key
                 static const symbol ex_params[] {
                     symbol("pos"), symbol("width"), symbol("mass"),
                     symbol("stiff"), symbol("damp"), symbol("stroke"),
                     symbol("dist"), symbol("speed"), symbol("pressure"),
-                    symbol("fire"), symbol("off")
+                    symbol("active")
                 };
                 for (long k = 0; k < n; ++k) {
                     const long idx = std::atol(keys[k]->s_name);
                     max::t_dictionary* slot = nullptr;
-                    if (idx < 1 || idx > static_cast<long>(k_ex_slots)
+                    if (idx < 1 || static_cast<size_t>(idx) > m_ex_count
                         || max::dictionary_getdictionary(sub, keys[k],
                                 reinterpret_cast<max::t_object**>(&slot))
                                != c74::max::MAX_ERR_NONE || !slot) {
                         cerr << "dictionary: bad ex index \"" << keys[k]->s_name
-                             << "\" (1 to " << k_ex_slots << ")" << endl;
+                             << "\" (1 to " << m_ex_count << ")" << endl;
                         continue;
                     }
-                    atoms vals;
-                    if (get_atoms(slot, "type", vals))
-                        try_call("ex", { atom(idx), atom("type"), vals[0] });
-                    if (max::dictionary_hasentry(slot, max::gensym("off")))
-                        try_call("ex", { atom(idx), atom("off") });
                     long np = 0;
                     max::t_symbol** pk = nullptr;
                     if (max::dictionary_getkeys_ordered(slot, &np, &pk)
                             == c74::max::MAX_ERR_NONE) {
                         for (long q = 0; q < np; ++q) {
                             const symbol pname = pk[q];
-                            if (pname == symbol("type") || pname == symbol("off"))
-                                continue;
                             if (std::find(std::begin(ex_params), std::end(ex_params),
                                           pname) == std::end(ex_params)) {
                                 cerr << "dictionary: unknown ex parameter \""
                                      << std::string(pname) << "\"" << endl;
                                 continue;
                             }
+                            atoms vals;
                             if (!get_atoms(slot, pk[q]->s_name, vals))
                                 continue;
                             atoms a { atom(idx), atom(pname) };
@@ -1107,7 +1319,7 @@ public:
     // outlet connects straight in); the "dict <name>" form is the
     // same lookup by registered name for message-box convenience
     message<> dictionary_msg { this, "dictionary",
-        "Sets the complete state from a dictionary (feed it a dict object's outlet, or route from a registered dictionary with the dict message). Sections are optional: ex (authoritative -- it resets the exciter list; each entry takes type first, then pos, width, mass, stiff, damp, stroke, dist, speed, pressure, fire or off -- gaps become off slots), pickups and inputs (by index: pos x y, width w; inputs also gain g), and globals (the attribute names: touchpos, touchdepth, touchwidth, masspos, mass, masswidth, transpose, gain, strikepos). Every entry routes through the same clamps and unit conversions as the ex/pickup/input messages.",
+        "Sets the complete state from a dictionary (feed it a dict object's outlet, or route from a registered dictionary with the dict message). The dictionary must carry the exciters list (dumpdict always emits it) and it must match this object's exciters exactly -- a different list, or no list, refuses the whole dictionary and nothing is configured. Sections are optional: ex (authoritative over the parameters -- every slot resets to its type's defaults, then the entries apply: pos, width, mass, stiff, damp, stroke, dist, speed, pressure, active), pickups and inputs (by index: pos x y, width w; inputs also gain g), and globals (the attribute names: touchpos, touchdepth, touchwidth, masspos, mass, masswidth, transpose, gain, strikepos, pluckpos). Every entry routes through the same clamps and unit conversions as the ex/pickup/input messages.",
         MIN_FUNCTION {
             if (args.empty())
                 return {};
@@ -1165,7 +1377,7 @@ public:
     // atom from min-devkit-style senders, the name from every Max
     // dict object's outlet)
     message<> dumpdict_msg { this, "dumpdict",
-        "Reports the complete state out the dumpout as one dictionary, sent as the message dictionary followed by its registered name (catch it with a dict object, store it, morph it, write it to a file). The schema is the same one the dictionary message accepts, so the round trip works: dumpdict into a dict object, then send that dict back.",
+        "Reports the complete state out the dumpout as one dictionary, sent as the message dictionary followed by its registered name (catch it with a dict object, store it, morph it, write it to a file). The dictionary carries the exciters list -- the roster's identity card -- plus every exciter's parameters and gate, the pickups, the inputs and the globals. The schema is the same one the dictionary message accepts, so the round trip works: dumpdict into a dict object, then send that dict back (the exciters list is validated on the way in).",
         MIN_FUNCTION {
             std::ostringstream nm;
             nm << "mlmat_modal_state_" << std::hex
@@ -1195,14 +1407,22 @@ public:
                                                 reinterpret_cast<max::t_object*>(val));
             };
 
-            // ex
+            // the exciters: the ROSTER as the dict's identity card
+            // (dumpdict always emits it; the dictionary message
+            // requires the exact match or refuses everything)
+            atoms roster;
+            exciters_as_atoms(roster);
+            append(inst, "exciters", roster);
+
+            // ex: the per-slot parameters and gates (the types are
+            // above, in the identity card -- they are not per-slot
+            // entries, they are not settable)
             max::t_dictionary* exd = max::dictionary_new();
             for (size_t s = 0; s < m_ex_count; ++s) {
                 const ex_slot_t& m = m_ex_slot[s];
                 const bool windish = m.type == static_cast<int>(excite_type::reed)
                                   || m.type == static_cast<int>(excite_type::lips);
                 max::t_dictionary* sd = max::dictionary_new();
-                append(sd, "type", { atom(ex_type_name(m.type)) });
                 append(sd, "pos", { atom(m.pos_x), atom(m.pos_y) });
                 append(sd, "width", { atom(m.width) });
                 append(sd, "mass", { atom(m.mass * 1.0e3) });      // kg -> g
@@ -1213,6 +1433,9 @@ public:
                 append(sd, "dist", { atom(m.dist * 1.0e3) });       // m -> mm
                 append(sd, "speed", { atom(m.speed) });
                 append(sd, "pressure", { atom(m.pressure) });
+                append(sd, "active",
+                       { atom(m_ex_gate[s].load(std::memory_order_relaxed)
+                                  ? 1.0 : 0.0) });
                 char key[8];
                 std::snprintf(key, sizeof(key), "%zu", s + 1);
                 append_sub(exd, key, sd);
@@ -1255,6 +1478,7 @@ public:
             append(gd, "transpose", { atom(static_cast<double>(transpose)) });
             append(gd, "gain", { atom(static_cast<double>(gain)) });
             append(gd, "strikepos", { atom(m_strike_x), atom(m_strike_y) });
+            append(gd, "pluckpos", { atom(m_pluck_x), atom(m_pluck_y) });
             append_sub(inst, "globals", gd);
 
             m_dumpout->send({ atom("dictionary"), atom(symbol(name)) });
@@ -1415,13 +1639,15 @@ public:
                     m_ex_built[s] = m;
                     m_ex_params[s].type = static_cast<excite_type>(m.type);
                     m_ex_params[s].width = m.width;
-                    m_ex_params[s].mass = m.mass;
-                    m_ex_params[s].stiff = m.stiff;
-                    m_ex_params[s].damp = m.damp;
-                    m_ex_params[s].stroke = m.stroke;
-                    m_ex_params[s].distance = m.dist;
-                    m_ex_params[s].speed = m.speed;
-                    m_ex_params[s].pressure = m.pressure;
+                    m_ex_fgain[s] = 1.0;   // the wind exciters stay physical
+                    m_ex_vscale[s] = 1.0;  // (round C owns their pinning)
+                    const bool contact
+                        = m.type == static_cast<int>(excite_type::bounce)
+                          || m.type == static_cast<int>(excite_type::hammer)
+                          || m.type == static_cast<int>(excite_type::gravstrike)
+                          || m.type == static_cast<int>(excite_type::disturb)
+                          || m.type == static_cast<int>(excite_type::disturb2)
+                          || m.type == static_cast<int>(excite_type::bow);
                     if (m.type != static_cast<int>(excite_type::off)) {
                         shape_gains_windowed(grid_of(D), m.pos_x, m.pos_y,
                                               m.width, m_ex_gain[s]);
@@ -1434,80 +1660,164 @@ public:
                             if (mk > 0.0)
                                 inv += g * g / mk;
                         }
-                        m_ex_params[s].eff_mass = inv > 0.0 ? 1.0 / inv : 1.0;
-                        // the REED's pressure calibration (d_scale):
-                        // with the volume-acceleration injection
-                        // (the flow enters the modes as its per-sample
-                        // increment -- see the reed case), the loop
-                        // gain at the reference impedance G is
-                        // slope * d_scale * G, so d_scale =
-                        // 2 L sqrt(stiff) / G sets the loop margin L
-                        // at the reference. THE REFERENCE: the
-                        // decompose's calib constant when present
-                        // (the calib message: the loss-free f1's
-                        // impedance -- the instrument constant; the
-                        // sigma-M product is fingering-independent),
-                        // otherwise this bank's intrinsic peak
-                        // impedance at an antinode (the uncalibrated
-                        // fallback; published shapes are max-abs
-                        // normalized, so it is position-independent
-                        // and the reed's margin at its position is
-                        // L * sg^2). the per-flip recalibration trap:
-                        // a per-bank reference renormalizes the
-                        // inter-mode gain differences away -- no
-                        // damping-based register mechanism can push
-                        // the fundamental below the next mode when
-                        // the calibration chases whichever mode is
-                        // hottest (found across the whole
-                        // register-key saga). L = 5: the speech
-                        // threshold lands at ~0.375 stiff, the
-                        // playing frequency sits exactly on the
-                        // resonant mode, the read physically sized
-                        double gpeak = 0.0;
-                        for (size_t k = 0; k < D.n_modes; ++k) {
-                            if (!m_mode_active[k])
-                                continue;
-                            const double mk = k < m_mode_mass.size() ? m_mode_mass[k] : 1.0;
-                            const double sk = k < D.sigmas.size() ? D.sigmas[k] : 0.0;
-                            if (mk > 0.0 && sk > 0.0)
-                                gpeak = std::max(gpeak, 1.0 / (2.0 * sk * mk));
-                        }
-                        if (m_reed_calib > 0.0)
-                            gpeak = m_reed_calib;   // the instrument constant
-                        // the mirror's stiff carries the TYPE's SI
-                        // semantics (the type-aware boundary
-                        // conversion): kPa closing pressure for the
-                        // reed -- exactly what the engine takes
-                        const double stiff_kpa = std::max(m.stiff, 1e-9);
-                        // TYPE-AWARE: the reed's flow slope depends
-                        // on its closing pressure (0.5/sqrt(stiff)
-                        // at mid-playing -- stiff in kPa); the lips
-                        // and jet have fixed engine-convention flow
-                        // gains (the lips' canonical aperture, the
-                        // jet's calibrated 0.177), so their
-                        // reference is the fixed constant 8 -- the
-                        // same scale the headless envelopes were
-                        // tuned against (the lips' stiff is its
-                        // FREQUENCY in Hz and must NOT enter here)
-                        if (gpeak > 0.0) {
-                            if (m.type == static_cast<int>(excite_type::reed))
-                                m_ex_params[s].d_scale =
-                                    2.0 * 5.0 * std::sqrt(stiff_kpa) / gpeak;
-                            else
-                                m_ex_params[s].d_scale =
-                                    2.0 * 5.0 * std::sqrt(8.0) / gpeak;
+                        const double eff = inv > 0.0 ? 1.0 / inv : 1.0;
+                        if (contact) {
+                            // THE DRIVE VIEW (round B): the contact
+                            // exciters run in structure-relative DRIVE
+                            // UNITS -- see shared/mlmat_modal_drive.hpp.
+                            // the engine stays physical SI; this view
+                            // is a coherent unit mapping (reads in bank
+                            // units, the force scaled by fgain at
+                            // injection, parameters converted through
+                            // per-slot references derived from the
+                            // bank), so the loop physics is EXACT and
+                            // only the overall size changes: defaults
+                            // land at the same level on EVERY
+                            // structure. the wind exciters (below) keep
+                            // their physical parameters and their
+                            // d_scale loop calibration untouched
+                            const drive_view_t dv = drive_contact_view(
+                                D.n_modes, m_ex_gain[s].data(), m_omega.data(),
+                                m_sigma.data(), m_mode_mass.data(),
+                                m_mode_active.data());
+                            m_ex_fgain[s] = dv.valid ? dv.fgain : 0.0;
+                            m_ex_vscale[s] = dv.vscale;
+                            // the mirror carries the USER units (the
+                            // ex router's stored values: grams, N/mm,
+                            // unitless speed/pressure); the converters
+                            // map them through the view. stroke and
+                            // dist are already the user's mm -> drive
+                            // thousandths (the bank unit IS the drive
+                            // length unit -- no conversion needed)
+                            if (dv.valid) {
+                                m_ex_params[s].mass = drive_mass(m.mass * 1.0e3, dv);
+                                m_ex_params[s].stiff
+                                    = drive_stiff(m.stiff * 1.0e-6, dv);
+                                m_ex_params[s].damp = drive_damp(m.damp, dv);
+                                m_ex_params[s].stroke = m.stroke;
+                                m_ex_params[s].distance = m.dist;
+                                m_ex_params[s].speed = drive_speed(m.speed, dv);
+                                m_ex_params[s].pressure
+                                    = drive_pressure(m.pressure, dv);
+                                m_ex_params[s].gravity = drive_gravity(dv);
+                                m_ex_params[s].slip_speed = drive_slip(dv);
+                                m_ex_params[s].eff_mass = dv.m_eff;
+                                m_ex_params[s].d_scale = 1.0;   // unused by contacts
+                            } else {
+                                // a node of every mode: the slot can
+                                // never be driven or heard; inert
+                                // (fgain 0) rather than a divide-by-
+                                // zero reference
+                                m_ex_params[s].mass = 1.0;
+                                m_ex_params[s].stiff = 1.0;
+                                m_ex_params[s].damp = 0.0;
+                                m_ex_params[s].stroke = 0.0;
+                                m_ex_params[s].distance = 0.0;
+                                m_ex_params[s].speed = 0.0;
+                                m_ex_params[s].pressure = 0.0;
+                                m_ex_params[s].eff_mass = 1.0;
+                                m_ex_params[s].d_scale = 0.0;
+                            }
                         } else {
-                            m_ex_params[s].d_scale = 0.0;
-                        }
-                    }
-                }
-                if (m.type != static_cast<int>(excite_type::off))
+                            // the wind exciters (reed, lips, jet):
+                            // physical SI parameters, the real
+                            // effective mass, and the d_scale loop
+                            // calibration -- exactly as before round B
+                            m_ex_params[s].mass = m.mass;
+                            m_ex_params[s].stiff = m.stiff;
+                            m_ex_params[s].damp = m.damp;
+                            m_ex_params[s].stroke = m.stroke;
+                            m_ex_params[s].distance = m.dist;
+                            m_ex_params[s].speed = m.speed;
+                            m_ex_params[s].pressure = m.pressure;
+                            m_ex_params[s].eff_mass = eff;
+                            // the REED's pressure calibration (d_scale):
+                            // with the volume-acceleration injection
+                            // (the flow enters the modes as its per-sample
+                            // increment -- see the reed case), the loop
+                            // gain at the reference impedance G is
+                            // slope * d_scale * G, so d_scale =
+                            // 2 L sqrt(stiff) / G sets the loop margin L
+                            // at the reference. THE REFERENCE: the
+                            // decompose's calib constant when present
+                            // (the calib message: the loss-free f1's
+                            // impedance -- the instrument constant; the
+                            // sigma-M product is fingering-independent),
+                            // otherwise this bank's intrinsic peak
+                            // impedance at an antinode (the uncalibrated
+                            // fallback; published shapes are max-abs
+                            // normalized, so it is position-independent
+                            // and the reed's margin at its position is
+                            // L * sg^2). the per-flip recalibration trap:
+                            // a per-bank reference renormalizes the
+                            // inter-mode gain differences away -- no
+                            // damping-based register mechanism can push
+                            // the fundamental below the next mode when
+                            // the calibration chases whichever mode is
+                            // hottest (found across the whole
+                            // register-key saga). L = 5: the speech
+                            // threshold lands at ~0.375 stiff, the
+                            // playing frequency sits exactly on the
+                            // resonant mode, the read physically sized
+                            double gpeak = 0.0;
+                            for (size_t k = 0; k < D.n_modes; ++k) {
+                                if (!m_mode_active[k])
+                                    continue;
+                                const double mk = k < m_mode_mass.size()
+                                    ? m_mode_mass[k] : 1.0;
+                                const double sk = k < D.sigmas.size() ? D.sigmas[k] : 0.0;
+                                if (mk > 0.0 && sk > 0.0)
+                                    gpeak = std::max(gpeak, 1.0 / (2.0 * sk * mk));
+                            }
+                            if (m_reed_calib > 0.0)
+                                gpeak = m_reed_calib;   // the instrument constant
+                            // the mirror's stiff carries the TYPE's SI
+                            // semantics (the type-aware boundary
+                            // conversion): kPa closing pressure for the
+                            // reed -- exactly what the engine takes
+                            const double stiff_kpa = std::max(m.stiff, 1e-9);
+                            // TYPE-AWARE: the reed's flow slope depends
+                            // on its closing pressure (0.5/sqrt(stiff)
+                            // at mid-playing -- stiff in kPa); the lips
+                            // and jet have fixed engine-convention flow
+                            // gains (the lips' canonical aperture, the
+                            // jet's calibrated 0.177), so their
+                            // reference is the fixed constant 8 -- the
+                            // same scale the headless envelopes were
+                            // tuned against (the lips' stiff is its
+                            // FREQUENCY in Hz and must NOT enter here)
+                            if (gpeak > 0.0) {
+                                if (m.type == static_cast<int>(excite_type::reed))
+                                    m_ex_params[s].d_scale =
+                                        2.0 * 5.0 * std::sqrt(stiff_kpa) / gpeak;
+                                else
+                                    m_ex_params[s].d_scale =
+                                        2.0 * 5.0 * std::sqrt(8.0) / gpeak;
+                            } else {
+                                m_ex_params[s].d_scale = 0.0;
+                            }
+                        }   // the wind branch
+                    }   // the slot is not off
+                }   // the slot's mirror changed
+                // gates (the per-slot active 0/1 and the global mute)
+                // gate the INJECTION, not the state: the gains,
+                // eff_mass and slot mirrors keep building so
+                // restoring is instant -- a gated exciter just
+                // leaves the active list (it neither runs its
+                // contact model nor counts as drivable, so a gated
+                // reed does not keep its modes ringing)
+                if (!m_ex_mute.load(std::memory_order_relaxed)
+                    && m_ex_gate[s].load(std::memory_order_relaxed)
+                    && m.type != static_cast<int>(excite_type::off))
                     m_ex_active_list.push_back(s);
-                // consume a pending fire (the strike message for slot
-                // 1, ex index fire for any slot): amplitude as
-                // impact velocity, m/s
+                // consume a pending trigger (the ex index trigger
+                // message): amplitude as impact velocity, in user
+                // drive units -- the view's vscale converts (round B);
+                // the message handler already refused non-one-shots
+                // and triggers while muted
                 if (m_ex_fire_flag[s].exchange(0, std::memory_order_acquire) != 0)
-                    excite_fire(m_ex_params[s], m_ex_state[s], m_ex_fire_vel[s]);
+                    excite_fire(m_ex_params[s], m_ex_state[s],
+                                m_ex_fire_vel[s] * m_ex_vscale[s]);
             }
             m_ex_refresh_all = false;
         }
@@ -1516,7 +1826,9 @@ public:
         // event's y position is the current strike position's y)
         const int ev = m_pending_type.exchange(0, std::memory_order_acquire);
         if (ev != 0)
-            apply_event(D, S, ev, m_pending_pos, m_strike_y, m_pending_amp, m_pending_tilt);
+            apply_event(D, S, ev, m_pending_pos,
+                        ev == 1 ? m_pluck_y : m_strike_y,   // each event's own y
+                        m_pending_amp, m_pending_tilt);
 
         // per-block active list (the oscbank convention): a mode runs
         // while it is ringing or while it receives excitation (a
@@ -1581,7 +1893,8 @@ public:
                         v += sgx[k] * (st.y1 - st.y2) * sr;
                     }
                     m_ex_fex[ai] =
-                        excite_step(m_ex_params[s], m_ex_state[s], d, v, T);
+                        excite_step(m_ex_params[s], m_ex_state[s], d, v, T)
+                        * m_ex_fgain[s];   // the drive view's force scale (round B)
                 }
                 std::fill(m_pick_out.begin(), m_pick_out.end(), 0.0);
                 for (size_t j = 0; j < block_count; ++j) {
@@ -1653,6 +1966,10 @@ private:
     // audio-side derived state (recomputed only at transitions)
     std::vector<double> m_a1, m_a2, m_b0;   // resonator coefficients
     std::vector<double> m_ex_force;        // per-mode PHYSICAL force input gain
+    std::vector<double> m_omega, m_sigma;   // the DETUNED radian frequencies and
+                                            // decay rates per mode (the drive
+                                            // view's inputs, saved by
+                                            // recompute_coefficients)
     std::vector<unsigned char> m_mode_active;  // Nyquist guard: above-Nyquist modes are dropped
     std::vector<double> m_strike_gain;
     const ModalData* m_last_data = nullptr;
@@ -1749,6 +2066,8 @@ private:
         m_a2.assign(n, 0.0);
         m_b0.assign(n, 0.0);
         m_ex_force.assign(n, 0.0);
+        m_omega.assign(n, 0.0);
+        m_sigma.assign(n, 0.0);
         m_mode_active.assign(n, 1);
         const double T = 1.0 / sr;
         const double nyq = 0.4995 * sr;
@@ -1799,6 +2118,8 @@ private:
                 sigma += tdepth * tg[k] * tg[k];
             double zeta = sigma / omega;
             if (zeta >= 0.999) zeta = 0.999;   // over/critically damped: clamp
+            m_omega[k] = omega;
+            m_sigma[k] = sigma;
             const double omegad = omega * std::sqrt(1.0 - zeta * zeta);
             const double r = std::exp(-zeta * omega * T);
             m_a1[k] = 2.0 * r * std::cos(omegad * T);

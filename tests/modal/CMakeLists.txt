@@ -59,3 +59,22 @@ set_property(TARGET mlmat_modal_fit_test PROPERTY CXX_STANDARD 17)
 set_property(TARGET mlmat_modal_fit_test PROPERTY CXX_STANDARD_REQUIRED ON)
 
 add_test(NAME mlmat.modal.fit COMMAND mlmat_modal_fit_test)
+
+# The round-B drive-calibration harness (shared/mlmat_modal_drive.hpp):
+# modal~'s bank + the strike reference + the contact exciters through
+# the drive view, on the exctest structures -- pins the drive
+# constants so every exciter's defaults land at the strike's level on
+# EVERY structure, headlessly (CI holds the exctest table).
+add_executable(mlmat_modal_drive_test
+    modal_drive_test.cpp
+)
+
+target_link_libraries(mlmat_modal_drive_test PRIVATE mlmat::deps)
+
+target_compile_definitions(mlmat_modal_drive_test PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:_USE_MATH_DEFINES>)
+
+set_property(TARGET mlmat_modal_drive_test PROPERTY CXX_STANDARD 17)
+set_property(TARGET mlmat_modal_drive_test PROPERTY CXX_STANDARD_REQUIRED ON)
+
+add_test(NAME mlmat.modal.drive COMMAND mlmat_modal_drive_test)
