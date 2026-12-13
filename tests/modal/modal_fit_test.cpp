@@ -210,6 +210,41 @@ static void match_tests()
                     5.0e-3, "circular: tension back-solved");
     }
 
+    // the AIR-LOADED circular (the drum round): a real head's
+    // enclosed cavity bends the Bessel ratios; the fit must
+    // recover the air strength AND the fundamental, and the
+    // back-solved tension must round-trip through the dropped
+    // f1
+    {
+        const double air_test = 0.8;
+        const auto q = family_ladder(match_family::circular, 20, 1.0,
+                                      air_test);
+        const double f1 = 132.0;   // the DROPPED fundamental
+        std::vector<fit_track_t> rows;
+        const double z0 = 0.04;
+        for (size_t i = 0; i < 10; ++i)
+            rows.push_back(mrow(f1 * q[i], 2.0 * pi * z0 * f1 * q[i],
+                                1.0 / (1.0 + static_cast<double>(i))));
+        fit_config_t cfg;
+        cfg.max_modes = 20;
+        cfg.match_tolerance = 0.02;
+        structure_params_t cp;
+        cp.radius = 0.2;
+        cp.density = 0.25;
+        match_result_t r = fit_structure(match_family::circular, rows, cp, cfg);
+        check_close(r.f1, f1, 5.0e-3, "air circular: f1 recovered");
+        check(r.params.air > 0.6 && r.params.air < 1.0,
+              "air circular: the air strength recovered");
+        check_close(evaluate_f1(match_family::circular, r.params), f1,
+                    5.0e-3, "air circular: tension round-trips through"
+                            " the dropped f1");
+        long nclaimed = 0;
+        for (long c : r.claimed)
+            nclaimed += (c >= 0) ? 1 : 0;
+        check(nclaimed >= 8, "air circular: the deviant partials"
+                             " land on-ladder and get claimed");
+    }
+
     // the DISCRIMINATION: a membrane's partials must fit the
     // membrane family better than any line family (the aspect
     // lattice cannot be explained by a one-scalar ladder)
@@ -231,6 +266,45 @@ static void match_tests()
         const double s_str = fit_structure(match_family::string, rows,
                                            structure_params_t{}, cfg).score;
         check(s_mem < s_str, "discrimination: membrane beats string");
+    }
+
+    // the AIR-LOADED drum's selection: six partials on the air
+    // ladder (a genuine two-parameter circular fit, claims 6 over
+    // its bar of 5) must beat every wrong family in select_family
+    // -- the vacuum-ladder era's failure mode was real drums
+    // losing circular to the plate lattice's free aspect
+    {
+        const double air_t = 0.8;
+        const auto q = family_ladder(match_family::circular, 24, 1.0,
+                                      air_t);
+        const double f1 = 140.0;
+        std::vector<fit_track_t> rows;
+        for (size_t i = 0; i < 6; ++i)
+            rows.push_back(mrow(f1 * q[i], 2.0 * pi * 0.04 * f1 * q[i],
+                                1.0 / (1.0 + static_cast<double>(i))));
+        fit_config_t cfg;
+        cfg.max_modes = 24;
+        cfg.match_tolerance = 0.02;
+        std::vector<match_result_t> fits;
+        structure_params_t cp2;
+        cp2.radius = 0.2;
+        cp2.density = 0.25;
+        fits.push_back(fit_structure(match_family::circular, rows, cp2, cfg));
+        fits.push_back(fit_structure(match_family::membrane, rows,
+                                     structure_params_t{}, cfg));
+        fits.push_back(fit_structure(match_family::plate, rows,
+                                     structure_params_t{}, cfg));
+        fits.push_back(fit_structure(match_family::string, rows,
+                                     structure_params_t{}, cfg));
+        const double cap = std::pow(std::log(1.0
+            + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
+        const long sel = select_family(fits, cap);
+        check(sel == 0
+              && fits[static_cast<size_t>(sel)].family
+                     == match_family::circular,
+              "selection: the air-loaded drum's six partials pick"
+              " circular -- the vacuum-era wrong-family losses"
+              " reversed");
     }
 
     // ---- the FAMILY SELECTION (select_family): the evidence bar

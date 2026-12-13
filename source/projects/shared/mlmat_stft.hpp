@@ -401,6 +401,74 @@ inline double extrapolate_first_frame(double f1, double f2, bool have_f2,
 /// distance-only rule (any weaker near neighbor dies); min_spacing_bins
 /// of 1 never rejects anything (integer bin indices of distinct local
 /// maxima differ by at least 1).
+/// the window's MAIN-LOBE width in bins (the documented table:
+/// square/triangle 2, hanning/hamming 4, blackman 6). one mode's
+/// lobe is this wide: peaks closer than this are FRAGMENTS of
+/// one lobe, not separate modes
+inline long window_main_lobe_bins(const string& window_string)
+{
+    if (window_string == "blackman")
+        return 6;
+    if (window_string == "square" || window_string == "triangle")
+        return 2;
+    return 4;   // hanning, hamming
+}
+
+/// CLUSTER the fragments of one mode-lobe into ONE peak per mode.
+/// A merged, beating lobe has internal ripple, and the local-maxima
+/// picker reports each ripple maximum as a separate "peak" (the
+/// drum material's diagnosis: one mode arriving as 3-5 phantom
+/// peaks per frame, the tracker birthing a slot for each). The
+/// physics: peaks within ONE main-lobe width of a stronger peak
+/// are fragments of the same mode -- merged into the
+/// energy-weighted centroid frequency and the sqrt-sum-of-squares
+/// amplitude (stable under interference redistribution, unlike
+/// the max fragment), the output being one stable peak per mode
+/// however much it beats internally. Always on (the main-lobe
+/// width follows from the window, which the user already chose);
+/// the @spacing/@spacing_db prune still removes the FAR
+/// side-lobe artifacts beyond the main lobe
+inline void spectral_cluster_peaks(std::vector<spectral_peak>& peaks,
+                                   long lobe_bins, double samplerate,
+                                   int fftsize)
+{
+    if (peaks.size() < 2 || lobe_bins < 1)
+        return;
+    const double lobe_hz = static_cast<double>(lobe_bins)
+        * samplerate / static_cast<double>(fftsize);
+    // strongest first: each peak absorbs its weaker lobe-mates
+    std::sort(peaks.begin(), peaks.end(),
+              [](const spectral_peak& a, const spectral_peak& b) {
+                  return a.amplitude > b.amplitude;
+              });
+    std::vector<spectral_peak> out;
+    out.reserve(peaks.size());
+    std::vector<bool> merged(peaks.size(), false);
+    for (size_t i = 0; i < peaks.size(); ++i) {
+        if (merged[i])
+            continue;
+        double e_sum = double(peaks[i].amplitude) * double(peaks[i].amplitude);
+        double f_e_sum = e_sum * double(peaks[i].frequency);
+        for (size_t j = i + 1; j < peaks.size(); ++j) {
+            if (merged[j])
+                continue;
+            if (std::fabs(double(peaks[j].frequency)
+                          - double(peaks[i].frequency)) <= lobe_hz) {
+                const double e = double(peaks[j].amplitude)
+                    * double(peaks[j].amplitude);
+                e_sum += e;
+                f_e_sum += e * double(peaks[j].frequency);
+                merged[j] = true;
+            }
+        }
+        spectral_peak pk;
+        pk.amplitude = static_cast<float>(std::sqrt(e_sum));
+        pk.frequency = static_cast<float>(f_e_sum / e_sum);
+        out.push_back(pk);
+    }
+    peaks = std::move(out);
+}
+
 inline void spectral_prune_peaks(std::vector<spectral_peak>& peaks,
                                  int fftsize, double samplerate,
                                  int min_spacing_bins,

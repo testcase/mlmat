@@ -110,7 +110,7 @@ public:
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED       { "mlmat.spectral_peaks, mlmat.buffer_stft, mlmat.modal~, mlmat.modal_decompose" };
 
-    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be one stable partial each, or the fits mix partials). This object fits each partial's ring-down and speaks mlmat.modal~'s matrix format: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording plays. The fit needs a ring-down -- an impulsive strike or pluck, not a sustained bow or breath -- and a recording carries no mode shapes or modal masses, so outlet 1 emits a constant shape matrix (the model is a bank of resonators; the wind exciters run at nominal calibration). Structure matching changes that: the fit solves the package's own physics -- physical frequencies with the fitted damping, real modal masses and real mode shapes -- so pickups, exciters, the touch and the Mass object all work spatially on your recording. The dumpout speaks when asked (pull only): getfit emits the last analysis as the message fit followed by its dictionary's registered name, and the model announcements (model plus a name when a dictionary applies, model cleared when one retires) are its only other voice -- [route fit model] is the whole bus. An applied model dictionary IS the model: present keys are used as-is, absent keys take the canonical defaults, and the object builds and emits it immediately (pure physics, no recording involved). getfit's output only grades the model against the recording; a getfit dictionary fed straight back rebuilds the same model, and the values are hard-typeable into a mlmat.modal_decompose for a fully editable instrument; clearmodel returns to fitting the recording. Structure matching fits the line families and the 2d structures alike: membrane and plate recover TWO parameters (the scale and the aspect, height over width, swept square to 4:1), circular its one-scalar Bessel ladder -- a resolvable drum head or a plate recording lands on its own family with the aspect recovered. The selection carries an evidence bar: a family is only chosen when it claims more partials than twice its parameter count (a few partials cannot test a ladder, and a two-parameter lattice can thread almost any small set to machine precision), so thin evidence falls back to the measured partials with a console explanation. The line structures' frequency-degenerate pairs (string versus rod, both harmonic) are indistinguishable from frequencies alone -- pick by intent."};
+    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be one stable partial each, or the fits mix partials). This object fits each partial's ring-down and speaks mlmat.modal~'s matrix format: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording plays. The fit needs a ring-down -- an impulsive strike or pluck, not a sustained bow or breath -- and a recording carries no mode shapes or modal masses, so outlet 1 emits a constant shape matrix (the model is a bank of resonators; the wind exciters run at nominal calibration). Structure matching changes that: the fit solves the package's own physics -- physical frequencies with the fitted damping, real modal masses and real mode shapes -- so pickups, exciters, the touch and the Mass object all work spatially on your recording. The dumpout speaks when asked (pull only): getfit emits the last analysis as the message fit followed by its dictionary's registered name, and the model announcements (model plus a name when a dictionary applies, model cleared when one retires) are its only other voice -- [route fit model] is the whole bus. An applied model dictionary IS the model: present keys are used as-is, absent keys take the canonical defaults, and the object builds and emits it immediately (pure physics, no recording involved). getfit's output only grades the model against the recording; a getfit dictionary fed straight back rebuilds the same model, and the values are hard-typeable into a mlmat.modal_decompose for a fully editable instrument; clearmodel returns to fitting the recording. Structure matching fits the line families and the two-parameter structures alike: membrane and plate recover the scale and the aspect (height over width, swept square to 4:1), and circular recovers the scale and the AIR LOADING -- a real drum head's enclosed cavity bends the ideal Bessel ratios, and the swept strength lets a real head's deviant partials land on-ladder instead of being capped (the vacuum-ladder fit that real drums used to beat). The selection carries an evidence bar: a family is only chosen when it claims more partials than twice its parameter count (a few partials cannot test a ladder, and a two-parameter lattice can thread almost any small set to machine precision), so thin evidence falls back to the measured partials with a console explanation. The line structures' frequency-degenerate pairs (string versus rod, both harmonic) are indistinguishable from frequencies alone -- pick by intent."};
 
     // the APPLIED MODEL DICTIONARY: present keys are the model
     // (used as-is), absent keys the canonical defaults -- the
@@ -175,7 +175,7 @@ public:
     };
     attribute<number> merge_hz { this, "merge_hz", 0.0,
         description {
-            "Merge fitted tracks closer than this many Hz (0 is off): a partial that vanished and was re-born by the tracker lands in a new column -- the louder survivor wins."
+            "Merge fitted tracks closer than this many Hz (0, the default, is half the analysis bin -- automatic): a partial that vanished and was re-born by the tracker lands in a new column, and the louder survivor wins. Half a bin sits below any real mode spacing by construction, so the automatic value never merges two genuine modes."
         },
         range {0.0, 10000.0}
     };
@@ -209,7 +209,7 @@ public:
     // matching solve
     attribute<symbol> structure { this, "structure", "auto",
         description {
-            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via getfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). membrane, plate and circular fit the 2d lattices: two parameters (the scale and the aspect -- height over width, swept square to 4:1; the circular is a one-scalar Bessel ladder), so a resolvable drum head or a plate recording lands on its own family with the aspect recovered. Structure matching needs evidence: a family is only chosen when it claims more partials than twice its parameter count (the one-scalar ladders need 3, the 2d lattices 5), and the 2d families pay a small parameter toll in the ranking -- two or three partials cannot test any ladder, and when no family clears its bar the recording is re-rung as measured partials with a console explanation (the per-family scores stay in the getfit dictionary)."
+            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via getfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). membrane, plate and circular fit two-parameter lattices: membrane and plate recover the scale and the aspect (height over width, swept square to 4:1); circular recovers the scale and the AIR LOADING -- a real drum head is not a membrane in vacuum, and the enclosed cavity bends the ideal Bessel ratios (the swept strength spans the vacuum ladder to a strongly air-loaded drum, so a real head's deviant partials land on-ladder and get claimed instead of capped). Structure matching needs evidence: a family is only chosen when it claims more partials than twice its parameter count (the one-scalar ladders need 3, the two-parameter families 5), and the two-parameter families pay a small toll in the ranking -- a few partials cannot test a lattice, and when no family clears its bar the recording is re-rung as measured partials with a console explanation (the per-family scores stay in the getfit dictionary)."
         },
         range {"partials", "auto", "bar", "beam", "string", "rod", "tube", "membrane", "plate", "circular"},
         setter { MIN_FUNCTION {
@@ -651,6 +651,7 @@ public:
         if (get1("string_area", v)) m.params.string_area = v;
         if (get1("inertia", v)) m.params.inertia = v;
         if (get1("radius", v)) { m.params.radius = v; have_radius = true; }
+        if (get1("air", v)) { m.params.air = v; m.params.air_pinned = true; }
         if (get1("temperature", v)) m.params.temperature = v;
         if (get1("width", v)) m.params.width = v;
         if (get1("height", v)) m.params.height = v;
@@ -897,6 +898,7 @@ public:
                 put("radius", p.radius);
                 put("tension", p.tension);
                 put("density", p.density);
+                put("air", p.air);
             } else {
                 put("youngs", p.youngs);
                 put("density", p.density);
@@ -1163,7 +1165,14 @@ public:
             cfg.min_lifetime = static_cast<long>(min_lifetime);
             cfg.fit_floor_db = static_cast<double>(fit_floor_db);
             cfg.max_freq_drift = static_cast<double>(max_freq_drift);
-            cfg.merge_hz = static_cast<double>(merge_hz);
+            // merge_hz auto: 0 = half the analysis bin -- surviving
+    // duplicate tracks merge before the fit (a phantom survivor
+    // pair from a lobe that fragmented past the cluster still
+    // merges), and half a bin sits below any real mode spacing
+    // by construction (the bin width IS the resolution limit)
+    cfg.merge_hz = (merge_hz > 0.0)
+        ? static_cast<double>(merge_hz)
+        : 0.5 * static_cast<double>(samplerate) / static_cast<double>(fftsize);
             cfg.max_modes = static_cast<long>(max_modes);
             cfg.match_tolerance = static_cast<double>(match_tolerance) / 100.0;
             const std::vector<mlmat::modal::fit_track_t> rows =
@@ -1237,7 +1246,8 @@ public:
                     if (!fitted_idx.empty()) {
                         const auto ladder = mlmat::modal::family_ladder(fam,
                             static_cast<size_t>(std::max(2L, cfg.max_modes)),
-                            mlmat::modal::family_aspect(fam, m_model.params));
+                            mlmat::modal::family_aspect(fam, m_model.params),
+                            m_model.params.air);
                         const double cap = std::pow(std::log(1.0
                             + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
                         r.score = mlmat::modal::ladder_score(r.f1, ladder,
@@ -1722,6 +1732,37 @@ public:
                         ++m_last_claimed;
             }
             (void)family_report;
+
+            // ---- the UNPHYSICAL-PARAMETER WARNINGS: a back-solve
+            // that lands outside physical reality is the fit saying
+            // it threaded nonsense through the family's parameter
+            // space (the user's snare: the tube (stopped) anchored
+            // f1 on a wandering 58 Hz thump and back-solved a
+            // TEMPERATURE OF -354 C -- a confident absurdity)
+            if (best >= 0) {
+                const auto& pr = fits[static_cast<size_t>(best)].params;
+                const auto fam_sel = fits[static_cast<size_t>(best)].family;
+                if (fam_sel == mlmat::modal::match_family::tube_open
+                    || fam_sel == mlmat::modal::match_family::tube_stopped) {
+                    if (pr.temperature < -50.0 || pr.temperature > 100.0)
+                        cerr << "mlmat.modal_fit: WARNING -- the fitted"
+                                " tube temperature is "
+                             << pr.temperature
+                             << " C: physically impossible. The fit"
+                                " threaded unrelated partials through"
+                                " the tube ladder; treat this family's"
+                                " result as noise (the ranking is on"
+                                " the dumpout)." << endl;
+                }
+                if (pr.density <= 0.0 || pr.tension <= 0.0
+                    || (fam_sel != mlmat::modal::match_family::membrane
+                        && fam_sel != mlmat::modal::match_family::circular
+                        && pr.youngs <= 0.0))
+                    cerr << "mlmat.modal_fit: WARNING -- the fit"
+                            " back-solved a non-positive physical"
+                            " parameter; treat this family's result"
+                            " as noise." << endl;
+            }
 
             // ---- store the last analysis (getfit is the only
             // emission point; no auto-emit on the dumpout) ----

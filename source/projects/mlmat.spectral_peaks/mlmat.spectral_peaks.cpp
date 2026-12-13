@@ -307,22 +307,35 @@ public:
                     mlmat::spectral_find_peaks(mags, sr, fftsize,
                                                static_cast<float>(threshold),
                                                static_cast<size_t>(max_peaks), peaks);
+                }
+                // THE LOBE CLUSTER (the flexibility round): a
+                // merged, beating lobe fragments into several
+                // local maxima, and without this the tracker
+                // births a phantom slot per fragment (the drum
+                // diagnosis: one mode arriving as 3-5 "peaks"
+                // per frame). one main lobe = one mode: the
+                // fragments merge into their energy centroid,
+                // one stable peak per mode however much it beats
+                {
+                    const long lobe = mlmat::window_main_lobe_bins(
+                        window.get().c_str());
+                    mlmat::spectral_cluster_peaks(peaks, lobe, sr, fftsize);
+                }
+                if (!full_spectrum && !input_polar) {
                     // half spectrum + rect input: the real Nyquist
                     // (packed in im[0]) is a peak candidate at sr/2
-                    if (!input_polar) {
-                        max::uchar* ip = row; // bin 0
-                        const double p1 = is64
-                            ? reinterpret_cast<const double*>(ip)[1]
-                            : static_cast<double>(reinterpret_cast<const float*>(ip)[1]);
-                        const float nyq = static_cast<float>(std::fabs(p1));
-                        // threshold always gates on the raw magnitudes
-                        if (nyq >= mlmat::db_to_lin(static_cast<float>(threshold))) {
-                            mlmat::spectral_peak p;
-                            p.amplitude = static_cast<float>(double(nyq) * scale_real);
-                            p.frequency = static_cast<float>(sr / 2.0);
-                            if (peaks.size() < static_cast<size_t>(max_peaks)) {
-                                peaks.push_back(p);
-                            }
+                    max::uchar* ip = row; // bin 0
+                    const double p1 = is64
+                        ? reinterpret_cast<const double*>(ip)[1]
+                        : static_cast<double>(reinterpret_cast<const float*>(ip)[1]);
+                    const float nyq = static_cast<float>(std::fabs(p1));
+                    // threshold always gates on the raw magnitudes
+                    if (nyq >= mlmat::db_to_lin(static_cast<float>(threshold))) {
+                        mlmat::spectral_peak p;
+                        p.amplitude = static_cast<float>(double(nyq) * scale_real);
+                        p.frequency = static_cast<float>(sr / 2.0);
+                        if (peaks.size() < static_cast<size_t>(max_peaks)) {
+                            peaks.push_back(p);
                         }
                     }
                 }
@@ -386,11 +399,18 @@ public:
                 };
 
                 if (track) {
-                    // partial tracking: stable identity columns
-                    // (delta auto = one bin)
+                    // partial tracking: stable identity columns.
+                    // delta auto = TWO bins: at one bin the tracker
+                    // cannot match a mode's own re-detections (the
+                    // lobe jitter exceeds a bin) and births phantoms;
+                    // two bins absorb the jitter into one track per
+                    // mode (the drum material's measured diagnosis).
+                    // the pair-cross-matching risk at close real
+                    // spacings is pinned by the drum-chain test's
+                    // dense-pair synthetic
                     const double delta = (track_delta > 0.0)
                         ? static_cast<double>(track_delta)
-                        : sr / double(fftsize);
+                        : 2.0 * sr / double(fftsize);
                     m_tracker.process(peaks, out_cols, delta, track_hold, tracked);
                     for (size_t k = 0; k < out_cols; ++k) {
                         double* op = reinterpret_cast<double*>(orow + static_cast<size_t>(k) * dest_minfo.dimstride[1]);

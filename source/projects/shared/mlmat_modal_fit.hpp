@@ -378,6 +378,17 @@ inline double bessel_zero(long m, long n)
     return z[m][n - 1];
 }
 
+/// the (0,1) mode's AIR-LOADING drop factor: the strength
+/// constant matches family_ladder_2d's circular branch (C = 2.34,
+/// c_01 = mu_1^2 = 0.186906 from the tabulated J1), so the
+/// ladder, evaluate_f1 and the back-solve agree on the same
+/// physics
+inline double circular_air_drop(double air)
+{
+    air = std::max(0.0, std::min(1.0, air));
+    return std::sqrt(std::max(1.0e-6, 1.0 - air * 2.34 * 0.186906));
+}
+
 /// the 2d families' mode lattices as ratios to the lowest mode.
 /// aspect = height/width <= 1 (the fitted parameter alongside the
 /// scale). membrane: f_mn/f_11 = sqrt(m^2 + (aspect n)^2) /
@@ -387,16 +398,57 @@ inline double bessel_zero(long m, long n)
 /// generated, sorted ascending, NEAR-DEGENERATE entries deduped
 /// (a square's (m,n)/(n,m) pairs), capped at n entries
 inline std::vector<double> family_ladder_2d(match_family fam, double aspect,
-                                            size_t n)
+                                            size_t n, double air = 0.0)
 {
     std::vector<double> q;
     aspect = std::max(0.05, std::min(1.0, aspect));
     if (fam == match_family::circular) {
+        // THE AIR-LOADED BESSEL LADDER (the drum round): a real
+        // head is not a membrane in vacuum -- the enclosed cavity
+        // bends the ideal ratios, and the vacuum ladder capped
+        // every deviant partial, which is why real drums lost
+        // circular to the plate lattice's free aspect. the two
+        // coupling mechanisms, both closed-form from the
+        // tabulated zeros:
+        //   the (0,n) modes change the cavity's net volume; the
+        //   compression spring couples the two heads' matching
+        //   modes, and the selectivity is the mean-value
+        //   integral SQUARED: mu_n = 2 J1(beta_0n)/beta_0n
+        //   (concentrated on (0,1) -- the higher (0,n)'s rings
+        //   cancel, mu_2 is 28 percent of mu_1);
+        //   the (m>=1,n) modes barely change the volume but
+        //   slosh the cavity air sideways; the added-mass
+        //   selectivity is the shape-energy ratio 2/beta^2
+        //   (strongest on (1,1)).
+        // one swept strength lambda in [0,1] rides both at these
+        // relative weights; the strength constant calibrates so
+        // lambda = 1 is a ~25 percent (0,1) drop -- the strongly-
+        // loaded end of real drums. lambda = 0 is the vacuum
+        // ladder the family shipped with
+        air = std::max(0.0, std::min(1.0, air));
+        const double C = 2.34;
+        const double b01 = bessel_zero(0, 1);
+        auto corr = [air, C](long m, long j, double b) {
+            double c = 0.0;
+            if (m == 0) {
+                // J1 at the (0,n) zeros: the standard tabulated
+                // values (6 decimals, matching bessel_zero)
+                static const double j1z[5] = { 0.519147, -0.340265,
+                    0.271462, -0.232460, 0.207273 };
+                const double mu = (j >= 1 && j <= 5)
+                    ? 2.0 * j1z[j - 1] / b : 0.0;
+                c = mu * mu;
+            } else {
+                c = 2.0 / (b * b);
+            }
+            return std::sqrt(std::max(1.0e-6, 1.0 - air * C * c));
+        };
+        const double f01 = b01 * corr(0, 1, b01);
         for (long m = 0; m <= 7; ++m)
             for (long j = 1; j <= 5; ++j) {
                 const double b = bessel_zero(m, j);
                 if (b > 0.0)
-                    q.push_back(b / bessel_zero(0, 1));
+                    q.push_back(b * corr(m, j, b) / f01);
             }
     } else if (fam == match_family::membrane) {
         const double f11 = std::sqrt(1.0 + aspect * aspect);
@@ -433,7 +485,8 @@ inline std::vector<double> family_ladder_2d(match_family fam, double aspect,
 /// families take the aspect (default 1 -- the square; the object
 /// passes the fitted/pinned aspect)
 inline std::vector<double> family_ladder(match_family fam, size_t n,
-                                         double aspect = 1.0)
+                                         double aspect = 1.0,
+                                          double air = 0.0)
 {
     std::vector<double> q;
     q.reserve(n);
@@ -460,8 +513,9 @@ inline std::vector<double> family_ladder(match_family fam, size_t n,
         }
         case match_family::membrane:
         case match_family::plate:
-        case match_family::circular:
             return family_ladder_2d(fam, aspect, n);
+        case match_family::circular:
+            return family_ladder_2d(fam, aspect, n, air);
     }
     return q;
 }
@@ -500,6 +554,11 @@ struct structure_params_t {
     bool width_pinned = false;
     bool radius_pinned = false;   ///< circular (the tube shares the
                                   ///< field but never pins it)
+    double air = 0.0;            ///< circular: the AIR LOADING
+                                  ///< strength (0 = the vacuum Bessel
+                                  ///< ladder; 1 = strongly loaded --
+                                  ///< the fit's second parameter)
+    bool air_pinned = false;
     double height = 0.3;
     bool height_pinned = false;
     double thickness = 0.003;    ///< plate (the decompose's canonical)
@@ -607,10 +666,13 @@ inline double evaluate_f1(match_family fam, const structure_params_t& p)
             return fa + fb;
         }
         case match_family::circular: {
-            // f_01 = beta_01 sqrt(T/sigma) / (2 pi R)
+            // f_01 = beta_01 sqrt(T/sigma) / (2 pi R), times the
+            // air-loading drop (the fit's f1 is the DROPPED
+            // fundamental the recording shows)
             const double cs = std::sqrt(p.tension / std::max(p.density, 1e-12));
             return bessel_zero(0, 1) * cs
-                / (2.0 * 3.14159265358979323846 * std::max(p.radius, 1e-12));
+                / (2.0 * 3.14159265358979323846 * std::max(p.radius, 1e-12))
+                * circular_air_drop(p.air);
         }
     }
     return 0.0;
@@ -703,9 +765,11 @@ inline void backsolve_from_f1(match_family fam, structure_params_t& p, double f1
             break;
         }
         case match_family::circular: {
+            // the measured f1 is the DROPPED fundamental: undo the
+            // air loading before the vacuum relation
             const double sigma = std::max(p.density, 1e-12);
             const double cs = 2.0 * 3.14159265358979323846 * p.radius * f1
-                / bessel_zero(0, 1);
+                / (bessel_zero(0, 1) * circular_air_drop(p.air));
             p.tension = sigma * cs * cs;
             break;
         }
@@ -891,7 +955,7 @@ inline match_result_t fit_structure(match_family fam,
     if (family_fully_pinned(fam, res.params)) {
         res.evaluated = true;
         aspect = family_aspect(fam, res.params);
-        ladder = family_ladder(fam, lad_n, aspect);
+        ladder = family_ladder(fam, lad_n, aspect, res.params.air);
         res.f1 = evaluate_f1(fam, res.params);
     } else if (fam == match_family::membrane || fam == match_family::plate) {
         if (res.params.width_pinned && res.params.height_pinned) {
@@ -954,9 +1018,63 @@ inline match_result_t fit_structure(match_family fam,
             ladder = family_ladder(fam, lad_n, aspect);
             res.f1 = search_scale(ladder).first;
         }
+    } else if (fam == match_family::circular) {
+        // THE AIR-LOADED SEARCH (the drum round): the outer sweep
+        // over the air strength in [0, 1] (0 = the vacuum Bessel
+        // ladder), each candidate the full inner scale search,
+        // then a golden refine -- the same two-parameter pattern
+        // as the membrane/plate aspect sweep. an inbound
+        // dictionary's air key pins the strength
+        if (res.params.air_pinned) {
+            res.params.air = std::max(0.0, std::min(1.0, res.params.air));
+            ladder = family_ladder(fam, lad_n, 1.0, res.params.air);
+            res.f1 = search_scale(ladder).first;
+        } else {
+            const long outer = 10;
+            double best_s = 1.0e30, best_air = 0.0;
+            for (long i = 0; i <= outer; ++i) {
+                const double la = static_cast<double>(i) / outer;
+                const auto lad = family_ladder(fam, lad_n, 1.0, la);
+                const auto sr = search_scale(lad);
+                if (sr.second < best_s) {
+                    best_s = sr.second;
+                    best_air = la;
+                }
+            }
+            // golden refine around the best cell
+            double a = std::max(0.0, best_air - 1.0 / outer);
+            double b = std::min(1.0, best_air + 1.0 / outer);
+            const double invphi = (std::sqrt(5.0) - 1.0) / 2.0;
+            double c = b - invphi * (b - a);
+            double d = a + invphi * (b - a);
+            auto eval_air = [&](double la) {
+                return search_scale(
+                    family_ladder(fam, lad_n, 1.0, la)).second;
+            };
+            double sc = eval_air(c);
+            double sd = eval_air(d);
+            for (int it = 0; it < 14; ++it) {
+                if (sc < sd) {
+                    b = d;
+                    d = c;
+                    sd = sc;
+                    c = b - invphi * (b - a);
+                    sc = eval_air(c);
+                } else {
+                    a = c;
+                    c = d;
+                    sc = sd;
+                    d = a + invphi * (b - a);
+                    sd = eval_air(d);
+                }
+            }
+            res.params.air = (a + b) / 2;
+            ladder = family_ladder(fam, lad_n, 1.0, res.params.air);
+            res.f1 = search_scale(ladder).first;
+        }
     } else {
-        // the line families and the circular (its Bessel ladder
-        // is one scalar -- the standard 1d search)
+        // the line families (one scalar -- the standard 1d
+        // search)
         ladder = family_ladder(fam, lad_n);
         res.f1 = search_scale(ladder).first;
     }
@@ -1116,6 +1234,7 @@ inline long family_fit_params(match_family fam)
     switch (fam) {
         case match_family::membrane:
         case match_family::plate:
+        case match_family::circular:
             return 2;
         default:
             return 1;
