@@ -49,7 +49,7 @@ public:
     // --- attributes (XML-safe descriptions) ---
     attribute<int, threadsafe::no, limit::clamp> chans { this, "chans", 16,
         description {
-            "Number of channels per MC outlet (MC standard). Matrix rows map to channels: rows above chans are truncated, rows below are zero-padded."
+            "Number of output channels per MC outlet. Matrix rows map to channels: rows above chans are truncated, rows below are zero-padded."
         },
         range {1, 512},
         setter { MIN_FUNCTION {

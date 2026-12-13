@@ -28,6 +28,8 @@ public:
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.mlp_regressor"};
     
+    MIN_DISCUSSION  {"A one-hidden-layer autoencoder with a sparsity constraint, with three distinct paths through its three inlets: data in the left inlet becomes its learned features (first outlet); features in the middle inlet are decoded back to the predicted reconstruction (second outlet); training data accumulates in the third inlet and train fits the weights. <at>hidden_size</at> is the width of the learned representation; <at>rho</at> is the desired average activation the sparsity term pulls toward, with <at>beta</at> its weight and <at>lambda</at> the weight decay. clear resets the accumulated data and the model."};
+
     attribute<int> hidden_size { this, "hidden_size", 2,
         description {
             "Number of neurons in the hidden layer (the dimensionality of the learned representation)."

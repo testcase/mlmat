@@ -25,6 +25,8 @@ public:
     MIN_RELATED		{"mlmat.kmeans, mlmat.knn"};
 
 
+    MIN_DISCUSSION  {"Mean-shift clustering: each data matrix in the inlet is clustered in one pass, the cluster assignments out the first outlet and the cluster centers out the second. <at>radius</at> is the merge distance -- points within it of a center join that cluster -- and 0 estimates it from the data. <at>force_convergence</at> keeps iterating past <at>max_iterations</at> until the centers settle, which may take much longer; without it the iteration count is the bound."};
+
     attribute<int> max_iterations { this, "max_iterations", 1000,
         description {"Maximum number of mean-shift iterations before terminating (or until convergence when @force_convergence is set)."}
     };

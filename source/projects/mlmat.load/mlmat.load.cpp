@@ -22,7 +22,7 @@ public:
     MIN_TAGS		{"ML"};
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"jit.matrix"};
-    MIN_DISCUSSION  {"There are a number of file formats supported. These include:\n csv (comma-separated values), denoted by .csv or .txt\n tsv (tab-separated values), denoted by .tsv, .csv, or .txt\n ASCII (raw ASCII, with space-separated values), denoted by .txt\n Armadillo ASCII (Armadillo's text format with a header), denoted by .txt\n PGM, denoted by .pgm\n PPM, denoted by .ppm\n Armadillo binary, denoted by .bin\n Raw binary, denoted by .bin (note: this will be loaded as one-dimensional data, which is likely not what is desired.)\n ARFF, denoted by .arff.\n"};
+    MIN_DISCUSSION  {"There are a number of file formats supported. These include:\n csv (comma-separated values), denoted by .csv\n tsv (tab-separated values), denoted by .tsv\n ASCII (raw ASCII, with space-separated values)\n Armadillo ASCII (a text format with a header), denoted by .txt\n PGM, denoted by .pgm\n PPM, denoted by .ppm\n Armadillo binary, denoted by .bin\n Raw binary, denoted by .bin (note: this will be loaded as one-dimensional data, which is likely not what you desired.)\n ARFF, denoted by .arff.\n\nFiles with a .txt extension are sniffed by content (commas, tabs, or spaces), and a .csv that is actually tab-separated, or a .tsv that is comma-separated, is detected with a console warning.\n\nSending bang re-outputs the loaded matrix, so one load can feed several consumers."};
     
     attribute<min::symbol> file {this, "file", k_sym__empty,
         description {

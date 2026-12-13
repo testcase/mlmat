@@ -26,6 +26,8 @@ public:
     MIN_RELATED		{"mlmat.pca"};
 
 
+    MIN_DISCUSSION  {"Non-negative matrix factorization: the dataset is approximated as W times H with all entries non-negative. Each data matrix in the inlet factors once -- W out the first outlet, H out the second -- with the residual norm reported on the dumpout. <at>rank</at> is the factorization rank (the width of W and the height of H); <at>max_iterations</at> bounds the alternating updates. <at>seed</at> drives the random initialization (0 takes the seed from the clock), so the same seed reproduces the same factorization."};
+
     attribute<int> rank { this, "rank", 2,
         description { "The rank of the factorization."}
     };

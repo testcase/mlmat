@@ -29,6 +29,8 @@ public:
     MIN_AUTHOR          {"Todd Ingalls"};
     MIN_RELATED          {"mlmat.linear_regression"};
 
+    MIN_DISCUSSION  {"A feed-forward neural network for regression, with the same three-inlet workflow as mlmat.mlp_classifier: training data accumulates in the second inlet, the training targets (one per point, or several for multi-target regression) in the third, train fits, and query points in the left inlet produce their predictions out the first outlet. The output layer is the identity -- the network predicts the target values directly. done (or error) arrives on the dumpout when <at>background_thread</at> training finishes."};
+
     attribute<int> hidden_layers { this, "hidden_layers", 1,
         description {
             "Number of hidden layers."

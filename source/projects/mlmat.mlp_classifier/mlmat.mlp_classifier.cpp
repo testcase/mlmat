@@ -26,6 +26,8 @@ public:
     MIN_AUTHOR          {"Todd Ingalls"};
     MIN_RELATED         {"mlmat.linear_svm, mlmat.mlp_regressor"};
     
+    MIN_DISCUSSION  {"A feed-forward neural network for classification. Training data accumulates in the second inlet and labels in the third -- the labels must be a single-plane matrix of non-negative integers starting at 0 and continuous (0, 1, up to N minus 1); the class count is inferred as the maximum label plus one. train fits the network, and query points in the left inlet produce predicted labels out the first outlet with the per-class likelihoods out the second. <at>hidden_layers</at> adds hidden layers of the given sizes; <at>optimizer</at> picks the trainer. With <at>background_thread</at> on, training returns immediately and done (or error) arrives on the dumpout when the new network is ready."};
+
     attribute<int> hidden_layers { this, "hidden_layers", 1,
         description {
             "Number of hidden layers."

@@ -36,6 +36,8 @@ public:
     MIN_AUTHOR          {"Todd Ingalls"};
     MIN_RELATED         {"mlmat.knn"};
 
+    MIN_DISCUSSION  {"K-furthest-neighbor search -- the far side's mirror of mlmat.knn, with the same two-inlet workflow: the reference dataset in the right inlet, query points in the left, and each query producing the neighbor indices and the neighbor distances out the two outlets. <at>percentage</at> is the distance guarantee -- a returned neighbor is at least this fraction of the true furthest distance -- and it shares an error budget with <at>epsilon</at>, so loosening either loosens both. The search strategy (<at>algorithm</at>) and the random basis (<at>random_basis</at>) follow mlmat.knn's."};
+
     attribute<int> neighbors { this, "neighbors", 1,
         description {
             "Number of neighbors to query. "

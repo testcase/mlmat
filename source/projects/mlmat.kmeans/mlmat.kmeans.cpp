@@ -28,7 +28,7 @@ public:
     MIN_TAGS		{"ML"};
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.knn, mlmat.kfn"};
-    MIN_DISCUSSION  {""};
+    MIN_DISCUSSION  {"K-means clustering. The data arrives in the left inlet; an optional second inlet supplies initial centroids (send your own, or let <at>initialization</at> choose them). Each data matrix is clustered: the cluster assignments out the first outlet, the centroids out the second -- feed the centroids back into the second inlet to iterate from them. <at>clusters</at> sets k, and <at>allow_empty_clusters</at> keeps empty clusters alive instead of removing them and reassigning their points. <at>seed</at> drives the random initialization: the same seed always produces the same fit, and 0 takes the seed from the clock."};
 
     attribute<int> clusters { this, "clusters", 1,
         description {"Number of clusters to find."},

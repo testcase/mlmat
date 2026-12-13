@@ -155,7 +155,7 @@ public:
 
     attribute<bool> background_thread { this, "background_thread", true,
         description {
-            "If set (the default), training runs on a background thread: the train message returns immediately, the object stays responsive, and generation/probability keep using the previous model until the new one is ready. When training finishes the likelihood is sent out the dumpout outlet (as with synchronous training), followed by a done message (error, if training failed). If 0, training blocks the main thread as before."
+            "If set (the default), training runs on a background thread. The train message returns immediately, the object stays responsive, and generation/probability keep using the previous model until the new one is ready. When training finishes the likelihood is sent out the dumpout outlet (as with synchronous training), followed by a done message (error, if training failed). If 0, training blocks the main thread as before."
         }
     };
     

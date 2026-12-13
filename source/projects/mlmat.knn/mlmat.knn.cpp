@@ -40,6 +40,8 @@ public:
     MIN_AUTHOR		    {"Todd Ingalls"};
     MIN_RELATED		    {"mlmat.kfn, mlmat.linear_svm"};
 
+    MIN_DISCUSSION  {"K-nearest-neighbor search over a reference set. The reference dataset arrives as a matrix in the right inlet -- send it once, or again whenever it changes -- and query points arrive in the left, each query matrix producing two outputs: the neighbor indices and the neighbor distances. <at>algorithm</at> trades speed for accuracy (naive is exact brute force; single_tree, dual_tree and greedy_single_tree visit progressively fewer candidates), and <at>epsilon</at> bounds the resulting error (0 is exact). <at>random_basis</at> projects the data into a random lower-dimensional space where the trees are cheaper to build -- the same queries then answer in that space. The dumpout carries error notices."};
+
     attribute<int> neighbors { this, "neighbors", 1,
         description {
             "Number of neighbors to query. "

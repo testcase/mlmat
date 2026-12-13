@@ -28,6 +28,8 @@ public:
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.kmeans, mlmat.mean_shift"};
 
+    MIN_DISCUSSION  {"A self-organizing map. Training data accumulates in the second inlet; train grows the map for <at>epochs</at> epochs (an optional argument overrides them), outputs the trained map out the first outlet, and sends done on the dumpout -- or set <at>autotrain</at> and every arriving training matrix retrains the map automatically. New data in the left inlet is mapped through the current map. The map's output layout follows the input <at>mode</at>: mode 0 outputs a cols by rows matrix with the weights as planes, modes 1 and 2 place the nodes along the dimensions. With <at>batch_process</at> on, training uses the batch variant and <at>learning_rate</at> is unused. <at>autoclear</at> clears the accumulated training data after each training."};
+
     attribute<int> rows { this, "rows", 8,
     	description {"The number of rows in the map."}
     };

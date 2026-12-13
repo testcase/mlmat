@@ -31,6 +31,8 @@ public:
     MIN_RELATED		{"mlmat.linear_regression"};
 
 
+    MIN_DISCUSSION  {"Principal component analysis: each dataset in the inlet is analyzed once, producing the transformed data out the first outlet, the eigenvalues out the second, the eigenvectors out the third, and the retained variance on the dumpout. <at>new_dimensionality</at> is the target dimension (0 keeps everything); <at>scale</at> normalizes the data before analyzing; <at>decomposition_method</at> picks the solver -- exact, randomized, or quic, with the randomized and quic methods being the ones <at>seed</at> affects."};
+
     attribute<int> new_dimensionality { this, "new_dimensionality", 2,
         description { "Desired dimensionality of output dataset. If 0, no dimensionality reduction is performed."}
     };

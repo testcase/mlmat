@@ -27,6 +27,8 @@ public:
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.split"};
 
+    MIN_DISCUSSION  {"A fitted scaler: the reference dataset in the right inlet fits the scaling parameters, and every data matrix through the left inlet is transformed with them (the scaled reference set itself is available on the second outlet). The strategies (<at>scaler</at>) cover min_max, standardize, mean_normalization and the whitening variants, with <at>scaler_min</at> and <at>scaler_max</at> bounding the min_max range and <at>scaler_epsilon</at> regularizing the whitening. Changing the strategy invalidates the fit -- resubmit the reference set. The fit travels: write saves it, read or the <at>file</at> attribute restores it, so a scaler fitted in one patch or session transforms data in another."};
+
     attribute<min::symbol> scaler { this, "scaler", "standard",
         description {
             "The scaler type."

@@ -41,6 +41,8 @@ public:
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "fft~, ifft~, pfft~, jit.fft" };
 
+    MIN_DISCUSSION  {"The spectral stack's front door: a named buffer~'s contents analyzed frame by frame into the half-spectrum matrix the whole stack consumes -- plane 0 and plane 1 carry real and imaginary parts, or magnitudes and phases with <at>output_polar</at>. The output's rows are the frames (one per fftsize over overlap samples) and its columns the bins (half the fftsize, or all of it with <at>full_spectrum</at>). Feed it to mlmat.spectral_peaks for tracked partials, mlmat.spectral_reassign for per-bin reassigned frequencies, mlmat.spectral_mask or mlmat.spectral_op for spectral processing, or mlmat.buffer_istft for resynthesis. The consumers do not check your settings: a wrong <at>window</at> costs about 20 percent on amplitudes, and a wrong <at>overlap</at> breaks reassignment and partial tracking -- match the analysis on both sides. <at>resample</at> converts a buffer whose sample rate differs from Max's so the transform output is pitch-correct at the Max rate."};
+
     max::t_buffer_ref *m_buffer_reference {nullptr};
 
 

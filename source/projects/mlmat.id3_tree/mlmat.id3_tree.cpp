@@ -43,6 +43,8 @@ public:
     MIN_AUTHOR      {"Todd Ingalls"};
     MIN_RELATED		{"mlmat.hoeffding_tree"};
     
+    MIN_DISCUSSION  {"A classic batch decision tree for classification. Training observations accumulate in the second inlet and their labels in the third; train builds the tree and reports the training accuracy on the dumpout. New observations in the left inlet produce their predicted labels out the first outlet and the class probabilities out the second. clear resets the accumulated data, labels and model; for incremental, streaming training on the same accumulating inlets, use mlmat.hoeffding_tree instead."};
+
     attribute<bool> autoclear { this, "autoclear", false,
         description {"Clear training data from memory after the model has been trained."}
     };
@@ -93,7 +95,7 @@ public:
 
     attribute<bool> background_thread { this, "background_thread", true,
         description {
-            "If set (the default), training runs on a background thread: the train message returns immediately, the object stays responsive, and predictions keep using the previous model until the new one is ready. When training finishes the training-set accuracy is sent out the dumpout outlet (as with synchronous training), followed by a done message (error, if training failed). If 0, training blocks the main thread as before."
+            "If set (the default), training runs on a background thread. The train message returns immediately, the object stays responsive, and predictions keep using the previous model until the new one is ready. When training finishes the training-set accuracy is sent out the dumpout outlet (as with synchronous training), followed by a done message (error, if training failed). If 0, training blocks the main thread as before."
         }
     };
     

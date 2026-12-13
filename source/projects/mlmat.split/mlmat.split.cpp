@@ -24,6 +24,8 @@ public:
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.scaling"};
     
+    MIN_DISCUSSION  {"Splits a dataset into training and testing parts: the training data out the first outlet, the testing data out the second, and with <at>use_labels</at> on, the labels matrix arriving in the right inlet is split in step to the third and fourth outlets. <at>ratio</at> is the testing fraction; <at>shuffle</at> randomizes the sample order, with <at>seed</at> making the split reproducible (the same seed always produces the same split; 0 takes the seed from the clock). Each input matrix produces one split."};
+
     attribute<int> seed { this, "seed", 0,
         description {
             "Random seed for the shuffle: the same seed always produces the same split. When 0, the seed is taken from the clock."

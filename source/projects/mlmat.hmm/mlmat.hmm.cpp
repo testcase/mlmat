@@ -30,6 +30,8 @@ public:
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.gmm"};
     
+    MIN_DISCUSSION  {"A hidden Markov model: <at>states</at> hidden states whose emissions are set by <at>hmm_type</at> (discrete symbols, single gaussians, or gaussian mixtures -- the gmm and diag_gmm types require labels in the third inlet). Training sequences accumulate in the second inlet and their labels in the third; train fits the transition and emission distributions. A query sequence in the left inlet produces the most probable hidden state path out the second outlet, with the sequence's log-likelihood reported on the dumpout; generate writes N observations sampled from the fitted model out the first outlet (an optional second argument sets the starting hidden state). clear resets the accumulated sequences, labels and the fitted model."};
+
     // the actual attribute for the message
     attribute<bool> autoclear { this, "autoclear", true,
         description {"Clear training data from memory after the model has been trained."}
@@ -73,7 +75,7 @@ public:
 
     attribute<bool> background_thread { this, "background_thread", true,
         description {
-            "If set (the default), training runs on a background thread: the train message returns immediately, the object stays responsive, and queries keep using the previous model until the new one is ready. A done message is sent out the dumpout outlet when training finishes (error, if training failed). If 0, training blocks the main thread as before."
+            "If set (the default), training runs on a background thread. The train message returns immediately, the object stays responsive, and queries keep using the previous model until the new one is ready. A done message is sent out the dumpout outlet when training finishes (error, if training failed). If 0, training blocks the main thread as before."
         }
     };
     

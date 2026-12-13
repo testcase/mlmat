@@ -24,6 +24,8 @@ public:
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.scaling, mlmat.lookup"};
 
+    MIN_DISCUSSION  {"Converts a matrix between the mlmat matrix modes: mode 0 means each cell is a data point with one plane per feature, mode 1 means each row is a data point, mode 2 means each column is a data point. <at>input</at> declares the incoming matrix's mode and <at>output</at> the result's. Converting mode 1 or 2 into mode 0 fails when the result would need more than 32 planes. The inherited <at>mode</at> attribute has no effect on this object -- the input and output pair governs the conversion."};
+
     attribute<int, threadsafe::no, limit::clamp, allow_repetitions::no> input_mode{ this, "input", 0,
         range {0,2},
         description {

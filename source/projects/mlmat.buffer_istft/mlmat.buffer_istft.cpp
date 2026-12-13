@@ -46,6 +46,8 @@ public:
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "fft~, ifft~, pfft~, jit.fft" };
     
+    MIN_DISCUSSION  {"The resynthesis side of the spectral stack: a 2-plane spectral matrix (real and imaginary parts, or magnitudes and phases) written back into audio in the named buffer~. The input must match the analysis that made it -- the same fftsize (its bin count is how the frame spacing is computed), the same <at>overlap</at>, and the same <at>window</at> as the mlmat.buffer_stft that produced the input, or the resynthesis is wrong. The output length is the frame count times the hop; the buffer~ is filled in place and marked dirty."};
+
     max::t_buffer_ref *m_buffer_reference {nullptr};
 
         

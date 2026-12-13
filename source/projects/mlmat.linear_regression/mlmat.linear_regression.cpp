@@ -24,6 +24,8 @@ public:
     MIN_AUTHOR      {"Todd Ingalls"};
     MIN_RELATED     {"mlmat.mlp_regressor, mlmat.linear_svm"};
 
+    MIN_DISCUSSION  {"Ordinary least squares. Predictors accumulate in the second inlet and responses in the third; train fits the coefficients and reports the training error on the dumpout. Query points in the left inlet produce their predictions out the first outlet. getparameters outputs the fitted b vector on the dumpout -- read it for inspection, or store it alongside a saved model (write and read carry the fit)."};
+
     attribute<double> lambda { this, "lambda", 0.0,
         description { "Tikhonov regularization for ridge regression. If 0, the method reduces to linear regression."},
     };

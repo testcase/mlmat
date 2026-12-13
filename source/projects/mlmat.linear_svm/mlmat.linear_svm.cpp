@@ -46,6 +46,8 @@ public:
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.linear_regression, mlmat.mlp_classifier"};
 
+    MIN_DISCUSSION  {"A two-class support vector machine. Training data accumulates in the second inlet and labels in the third; train fits the model, and query points in the left inlet produce predicted labels out the first outlet with per-class scores out the second. <at>optimizer</at> psgd handles large datasets in passes -- its shuffle order is what <at>seed</at> drives -- while lbfgs solves the full problem at once; <at>delta</at> is the hinge-loss margin. done (or error) arrives on the dumpout when <at>background_thread</at> training finishes."};
+
     attribute<double> lambda { this, "lambda", .0001,
         description { "L2-regularization parameter for training." }
     };

@@ -23,6 +23,8 @@ public:
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.scaling"};
 
+    MIN_DISCUSSION  {"A lookup table: the dataset arrives as a matrix in the right inlet, and index matrices in the left inlet look rows up out the first outlet. Indices outside the data's range are clamped to it. Char and long matrices are read in their native formats (a char index matrix carries 0 to 255), and the results carry the looked-up values in their native plane count. clear drops the stored dataset."};
+
     message<> clear { this, "clear", "Clear the stored data matrix.",
         MIN_FUNCTION {
             m_data.reset();
