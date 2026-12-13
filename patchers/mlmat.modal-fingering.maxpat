@@ -403,7 +403,7 @@
       82.0,
       22.0
      ],
-     "text": "dumpholes"
+     "text": "getholes"
     }
    },
    {
@@ -434,7 +434,7 @@
       430.0,
       34.0
      ],
-     "text": "dumpholes: the current fingering out the dumpout as relayable holes messages (route through coll to store, relay back to recall)"
+     "text": "getholes: the current fingering out the dumpout as ONE dictionary (holes dictionary plus its registered name -- route through coll to store, send it back to recall)"
     }
    },
    {

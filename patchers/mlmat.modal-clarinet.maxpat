@@ -16,14 +16,34 @@
         "boxes": [
             {
                 "box": {
+                    "id": "obj-17",
+                    "maxclass": "dict.view",
+                    "numinlets": 1,
+                    "numoutlets": 0,
+                    "patching_rect": [ 485.0, 547.0, 100.0, 100.0 ]
+                }
+            },
+            {
+                "box": {
+                    "id": "obj-16",
+                    "maxclass": "newobj",
+                    "numinlets": 2,
+                    "numoutlets": 2,
+                    "outlettype": [ "", "" ],
+                    "patching_rect": [ 462.0, 456.0, 65.0, 22.0 ],
+                    "text": "route state"
+                }
+            },
+            {
+                "box": {
                     "id": "obj-14",
-                    "linecount": 2,
+                    "linecount": 3,
                     "maxclass": "message",
                     "numinlets": 2,
                     "numoutlets": 1,
                     "outlettype": [ "" ],
-                    "patching_rect": [ 863.0, 144.0, 50.0, 35.0 ],
-                    "text": "holes 0.2 0."
+                    "patching_rect": [ 863.0, 144.0, 50.0, 49.0 ],
+                    "text": "pitch 141.942202"
                 }
             },
             {
@@ -623,7 +643,7 @@
                     "numoutlets": 1,
                     "outlettype": [ "" ],
                     "patching_rect": [ 907.0, 59.0, 84.0, 22.0 ],
-                    "text": "dumpholes $1"
+                    "text": "getholes $1"
                 }
             },
             {
@@ -635,6 +655,17 @@
                     "outlettype": [ "" ],
                     "patching_rect": [ 1948.0, 30.0, 71.0, 22.0 ],
                     "text": "fingering $1"
+                }
+            },
+            {
+                "box": {
+                    "id": "obj-13",
+                    "maxclass": "message",
+                    "numinlets": 2,
+                    "numoutlets": 1,
+                    "outlettype": [ "" ],
+                    "patching_rect": [ 193.0, 130.0, 51.0, 22.0 ],
+                    "text": "getstate"
                 }
             }
         ],
@@ -671,8 +702,20 @@
             },
             {
                 "patchline": {
+                    "destination": [ "obj-modal", 0 ],
+                    "source": [ "obj-13", 0 ]
+                }
+            },
+            {
+                "patchline": {
                     "destination": [ "obj-dec", 0 ],
                     "source": [ "obj-15", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-17", 0 ],
+                    "source": [ "obj-16", 0 ]
                 }
             },
             {
@@ -808,6 +851,12 @@
                 "patchline": {
                     "destination": [ "obj-modal", 0 ],
                     "source": [ "obj-m-tpos", 0 ]
+                }
+            },
+            {
+                "patchline": {
+                    "destination": [ "obj-16", 0 ],
+                    "source": [ "obj-modal", 2 ]
                 }
             },
             {

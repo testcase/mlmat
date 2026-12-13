@@ -143,7 +143,7 @@ public:
     "Sound arrives three ways: the signal inlets (the model as a filter, each driving the structure at its own position), the pluck and strike one-shots, and the physical exciters taken in <at>exciters</at> and configured per index with the ex message. "
     "Sound leaves at the pickup outlets, one transducer per position (the pickup message). Positions are one value along 1D structures, an (x, y) point on membrane and plate. "
     "Damping lives in the parameter matrix; the live performance controls are the touch (a finger resting on the structure), the Mass object, and transpose (uniform retuning). "
-    "The complete state reports out the dumpout -- dump as relayable messages, dumpdict as one dictionary -- and recalls verbatim through the inlet."};
+    "The complete state reports out the dumpout as one dictionary -- getsettings emits it as settings dictionary plus its registered name, and the settings message takes the name (or a dict object's outlet) back to recall."};
 
     // --- the pickup state. DECLARED HERE, BEFORE THE ATTRIBUTES:
     // min runs each attribute's DEFAULT through its setter at
@@ -917,7 +917,7 @@ public:
     // not settable here (the old type branch and the auto-extend came
     // out with the roster-lock round)
     message<> ex_msg { this, "ex",
-        "Configures one exciter by index: ex 1 is the first slot, and the roster itself is fixed at instantiation by <at>exciters</at>. Universal, on every type: ex index active 0 or 1 gates the slot's processing (0 silences it without touching its parameters, 1 restores it instantly); ex index pos x y places the contact (one value sets x, two set both); ex index width w is its spatial window (0 is a point). Type-specific parameters, one meaning per type. The contact exciters (bounce, hammer, gravstrike, disturb, disturb2, bow) take structure-relative drive units, like strike's amp -- the same numbers land at the same level on ANY structure: mass (relative to the structure at the contact; 5 is a mallet), stiff (relative felt hardness, thud to click), damp, stroke and dist (thousandths of the full swing), speed (the bow's loudness: the sustained amplitude is roughly speed times 2 pi), pressure (the bow's grip; 0 lifts it), and the trigger velocity is in the same drive units. The wind exciters keep physical units: mass grams for the reed and lips (0 selects the static reed), stiff the kPa closing pressure for the reed and the lip resonance in Hz for the lips, damp N s/m (the lips read it as a damping ratio), dist mm the jet's embouchure length, speed m/s, and pressure the kPa mouth pressure for reed and lips, the blowing drive for the jet. The one event: ex index trigger velocity fires a hammer or gravstrike once (bare trigger fires at velocity 1; inactive or muted slots refuse it with a console notice). Indices past the roster are an error (no adding or removing exciters), unrecognized messages are an error, and every value is clamped and unit-converted here identically however it arrives (message, dictionary, or dump recall). See the dump message to read the full state.",
+        "Configures one exciter by index: ex 1 is the first slot, and the roster itself is fixed at instantiation by <at>exciters</at>. Universal, on every type: ex index active 0 or 1 gates the slot's processing (0 silences it without touching its parameters, 1 restores it instantly); ex index pos x y places the contact (one value sets x, two set both); ex index width w is its spatial window (0 is a point). Type-specific parameters, one meaning per type. The contact exciters (bounce, hammer, gravstrike, disturb, disturb2, bow) take structure-relative drive units, like strike's amp -- the same numbers land at the same level on ANY structure: mass (relative to the structure at the contact; 5 is a mallet), stiff (relative felt hardness, thud to click), damp, stroke and dist (thousandths of the full swing), speed (the bow's loudness: the sustained amplitude is roughly speed times 2 pi), pressure (the bow's grip; 0 lifts it), and the trigger velocity is in the same drive units. The wind exciters keep physical units: mass grams for the reed and lips (0 selects the static reed), stiff the kPa closing pressure for the reed and the lip resonance in Hz for the lips, damp N s/m (the lips read it as a damping ratio), dist mm the jet's embouchure length, speed m/s, and pressure the kPa mouth pressure for reed and lips, the blowing drive for the jet. The one event: ex index trigger velocity fires a hammer or gravstrike once (bare trigger fires at velocity 1; inactive or muted slots refuse it with a console notice). Indices past the roster are an error (no adding or removing exciters), unrecognized messages are an error, and every value is clamped and unit-converted here identically however it arrives (message, dictionary, or dump recall). See the getsettings message to read the full state as one dictionary.",
         MIN_FUNCTION {
             if (args.size() < 2)
                 return {};
@@ -1030,123 +1030,70 @@ public:
         }
     };
 
-    // the dump: the COMPLETE state out the dumpout as self-recalling
-    // messages, every line prefixed state so the patch can route the
-    // dumpout's two traffics at one router ([route state dictionary]:
-    // the state stream back into the inlet or into coll, the dict into
-    // a dict object). the inlet accepts the prefix back (the state
-    // message strips and re-dispatches), so relay recall works
-    // through the router. the roster (types) is NOT here: it is fixed
-    // at instantiation by the box declaration, so it is not
-    // recallable -- the list's home is the object box and the output
-    // dictionary (dumpdict). covers: the per-slot active gate (0/1)
-    // and every ex parameter, the pickups, the signal inputs, and the
-    // global attributes (touch, Mass object, transpose, gain,
-    // strikepos)
-    message<> dump { this, "dump",
-        "Reports the complete state out the dumpout, every line prefixed with state: state ex i active 0/1, state ex i pos x y, state pickup i pos x y, state input i gain g, state touchpos x y, and so on. The prefix makes the dumpout routable: [route state dictionary] splits the state stream from dumpdict's dictionary line, and the inlet accepts the state prefix back, so relaying the dumpout through a router into the inlet recalls the state; route through coll to store it. Everything is in the relayable ex/pickup/input grammar or as attribute messages: every exciter's active gate (0/1) and ex parameters, every pickup's position and window, every input's position, window and gain trim, and the global attributes (touch, Mass, transpose, gain, strikepos). The exciters themselves (types, count) are fixed at instantiation and are not part of the dump -- they live in the object box and in the output dictionary (dumpdict).",
-        MIN_FUNCTION {
-            const size_t n = m_ex_count;
-            for (size_t s = 0; s < n; ++s) {
-                const ex_slot_t& m = m_ex_slot[s];
-                const long idx = static_cast<long>(s) + 1;
-                const bool windish = m.type == static_cast<int>(excite_type::reed)
-                                  || m.type == static_cast<int>(excite_type::lips);
-                auto send_line = [&](atoms line) {
-                    line.insert(line.begin(),
-                        { atom("state"), atom("ex"), atom(idx) });
-                    m_dumpout->send(line);
-                };
-                send_line({ atom("active"),
-                            atom(m_ex_gate[s].load(std::memory_order_relaxed)
-                                     ? 1.0 : 0.0) });
-                send_line({ atom("pos"), atom(m.pos_x), atom(m.pos_y) });
-                send_line({ atom("width"), atom(m.width) });
-                send_line({ atom("mass"), atom(m.mass * 1.0e3) });          // kg -> g
-                send_line({ atom("stiff"),
-                            atom(windish ? m.stiff : m.stiff * 1.0e-6) });  // N/m -> N/mm
-                send_line({ atom("damp"), atom(m.damp) });
-                send_line({ atom("stroke"), atom(m.stroke * 1.0e3) });     // m -> mm
-                send_line({ atom("dist"), atom(m.dist * 1.0e3) });         // m -> mm
-                send_line({ atom("speed"), atom(m.speed) });
-                send_line({ atom("pressure"), atom(m.pressure) });
-            }
-            // the pickups (position + window; the count is fixed at
-            // instantiation, so it is not dumped -- the patch's own
-            // argument is the recall)
-            for (size_t p = 0; p < m_n_pickups; ++p) {
-                const long idx = static_cast<long>(p) + 1;
-                m_dumpout->send({ atom("state"), atom("pickup"), atom(idx),
-                                  atom("pos"), atom(m_pick_x[p]), atom(m_pick_y[p]) });
-                m_dumpout->send({ atom("state"), atom("pickup"), atom(idx),
-                                  atom("width"), atom(m_pick_w[p]) });
-                m_dumpout->send({ atom("state"), atom("pickup"), atom(idx),
-                                  atom("gain"), atom(m_pick_user[p]) });
-            }
-            // the signal inputs (same: the count is the second
-            // instantiation argument)
-            for (size_t j = 0; j < m_n_inputs; ++j) {
-                const long idx = static_cast<long>(j) + 1;
-                m_dumpout->send({ atom("state"), atom("input"), atom(idx),
-                                  atom("pos"), atom(m_input_x[j]), atom(m_input_y[j]) });
-                m_dumpout->send({ atom("state"), atom("input"), atom(idx),
-                                  atom("width"), atom(m_input_w[j]) });
-                m_dumpout->send({ atom("state"), atom("input"), atom(idx),
-                                  atom("gain"), atom(m_input_g[j]) });
-            }
-            // the globals, as their attribute messages (each is
-            // settable by message -- relay restores them)
-            m_dumpout->send({ atom("state"), atom("touchpos"),
-                              atom(m_touch_x), atom(m_touch_y) });
-            m_dumpout->send({ atom("state"), atom("touchdepth"),
-                              atom(static_cast<double>(touchdepth)) });
-            m_dumpout->send({ atom("state"), atom("touchwidth"),
-                              atom(static_cast<double>(touchwidth)) });
-            m_dumpout->send({ atom("state"), atom("masspos"),
-                              atom(m_massobj_x), atom(m_massobj_y) });
-            m_dumpout->send({ atom("state"), atom("mass"),
-                              atom(static_cast<double>(mass)) });
-            m_dumpout->send({ atom("state"), atom("masswidth"),
-                              atom(static_cast<double>(masswidth)) });
-            m_dumpout->send({ atom("state"), atom("transpose"),
-                              atom(static_cast<double>(transpose)) });
-            m_dumpout->send({ atom("state"), atom("gain"),
-                              atom(static_cast<double>(gain)) });
-            m_dumpout->send({ atom("state"), atom("strikepos"),
-                              atom(m_strike_x), atom(m_strike_y) });
-            m_dumpout->send({ atom("state"), atom("pluckpos"),
-                              atom(m_pluck_x), atom(m_pluck_y) });
-            return {};
-        }
-    };
-
-    // the dump lines' prefix, accepted back: strips "state" and
-    // re-dispatches the rest through the same message machinery the
-    // dictionary front-end uses, so every clamp and unit conversion
-    // applies identically however the line arrives (bare message,
-    // relayed dump line, or coll recall)
-    message<> state_msg { this, "state",
-        "Accepts a dump line back: state ex 2 active 1 behaves exactly like ex 2 active 1 sent to the inlet. The dump message prefixes every line with state so [route state dictionary] can split the dumpout's state stream from the dict; relay the state outlet back into the inlet to recall the state.",
+    // the SETTINGS RECALL: the getsettings dictionary comes back
+    // in. both forms accepted (the AGENTS.md dict convention): the
+    // dict ATOM from a [dict] object's outlet, or settings <name>
+    // -- the registered-name form every Max dict object speaks.
+    // the type card is checked first: a dictionary naming a
+    // different object is refused politely (the exciters card
+    // below already pins modal~ state dicts to their own object)
+    message<> settings_msg { this, "settings",
+        "Applies a settings dictionary -- the getsettings output, a dict object's outlet straight into this inlet, or settings followed by a registered dictionary's name. The dictionary must carry the exciters list and it must match this object's exciters exactly -- a different list, or no list, refuses the whole dictionary and nothing is configured. Sections are optional: ex (authoritative over the parameters -- every slot resets to its type's defaults, then the entries apply: pos, width, mass, stiff, damp, stroke, dist, speed, pressure, active), pickups and inputs (by index: pos x y, width w, gain g), and globals (the attribute names: touchpos, touchdepth, touchwidth, masspos, mass, masswidth, transpose, gain, strikepos, pluckpos). Every entry routes through the same clamps and unit conversions as the ex/pickup/input messages, and a type key naming a different object is refused.",
         MIN_FUNCTION {
             if (args.empty())
                 return {};
-            const symbol what = static_cast<symbol>(args[0]);
-            atoms rest(args.begin() + 1, args.end());
-            try_call(std::string(what), rest);
+            // the relayed line is "state dictionary <name>" (the
+            // Max dict convention, so [route state] feeds a dict
+            // object directly); a bare name is accepted too
+            atoms as(args);
+            if (as[0].a_type == c74::max::A_SYM
+                && static_cast<symbol>(as[0]) == symbol("dictionary")) {
+                if (as.size() < 2)
+                    return {};
+                as.erase(as.begin());
+            }
+            max::t_dictionary* inst = nullptr;
+            bool retained = false;
+            const auto raw = const_cast<max::t_atom*>(
+                static_cast<const max::t_atom*>(&as[0]));
+            if (max::atomisdictionary(raw)) {
+                // borrowed for the duration of the call -- the
+                // sender holds its reference through the message
+                inst = static_cast<max::t_dictionary*>(max::atom_getobj(raw));
+            } else {
+                const auto nm = static_cast<symbol>(as[0]);
+                inst = max::dictobj_findregistered_retain(nm);
+                if (!inst) {
+                    cerr << "settings: no dictionary named \""
+                         << std::string(nm) << "\" is registered" << endl;
+                    return {};
+                }
+                retained = true;
+            }
+            // the TYPE CARD
+            long tac = 0;
+            max::t_atom* tav = nullptr;
+            if (max::dictionary_getatoms(inst, max::gensym("type"),
+                                         &tac, &tav)
+                    == c74::max::MAX_ERR_NONE && tac > 0) {
+                atom a;
+                a = tav[0];
+                const auto t = static_cast<symbol>(a);
+                if (t != symbol("modal~")) {
+                    cerr << "settings: refused -- this dictionary's type is \""
+                         << std::string(t) << "\" (not modal~)." << endl;
+                    if (retained)
+                        max::dictobj_release(inst);
+                    return {};
+                }
+            }
+            apply_state_dict(inst);
+            if (retained)
+                max::dictobj_release(inst);
             return {};
         }
     };
 
-    // --- the dictionary interface: the COMPLETE state as one data
-    // structure (the machine counterpart of the dump message
-    // stream). the handlers are a pure FRONT-END: every entry
-    // routes into the same ex/pickup/input message machinery and
-    // the attribute setters, so the unit clamps and conversions
-    // are identical to the message grammar -- a dict can never
-    // bypass a clamp or reinterpret a unit. sections are
-    // optional: a dict with only "inputs" sets only the inputs,
-    // so a base instrument dict and a small override dict can be
-    // merged upstream (dict.join) or sent separately
     void apply_state_dict(max::t_dictionary* d)
     {
         if (!d)
@@ -1194,7 +1141,7 @@ public:
                 atoms mine;
                 exciters_as_atoms(mine);
                 std::ostringstream msg;
-                msg << "dictionary rejected: ";
+                msg << "settings dictionary rejected: ";
                 if (!have)
                     msg << "no exciters list";
                 else {
@@ -1353,56 +1300,8 @@ public:
         }
     }
 
-    // the dictionary arrives as a dict ATOM (a [dict] object's
-    // outlet connects straight in); the "dict <name>" form is the
-    // same lookup by registered name for message-box convenience
-    message<> dictionary_msg { this, "dictionary",
-        "Sets the complete state from a dictionary (feed it a dict object's outlet, or route from a registered dictionary with the dict message). The dictionary must carry the exciters list (dumpdict always emits it) and it must match this object's exciters exactly -- a different list, or no list, refuses the whole dictionary and nothing is configured. Sections are optional: ex (authoritative over the parameters -- every slot resets to its type's defaults, then the entries apply: pos, width, mass, stiff, damp, stroke, dist, speed, pressure, active), pickups and inputs (by index: pos x y, width w, gain g), and globals (the attribute names: touchpos, touchdepth, touchwidth, masspos, mass, masswidth, transpose, gain, strikepos, pluckpos). Every entry routes through the same clamps and unit conversions as the ex/pickup/input messages.",
-        MIN_FUNCTION {
-            if (args.empty())
-                return {};
-            const auto raw = const_cast<max::t_atom*>(
-                static_cast<const max::t_atom*>(&args[0]));
-            if (max::atomisdictionary(raw)) {
-                // borrowed for the duration of the call -- the
-                // sender holds its reference through the message
-                auto inst = static_cast<max::t_dictionary*>(max::atom_getobj(raw));
-                apply_state_dict(inst);
-            } else {
-                const auto nm = static_cast<symbol>(args[0]);
-                auto inst = max::dictobj_findregistered_retain(nm);
-                if (!inst) {
-                    cerr << "dictionary: no dictionary named \""
-                         << std::string(nm) << "\" is registered" << endl;
-                    return {};
-                }
-                apply_state_dict(inst);
-                max::dictobj_release(inst);
-            }
-            return {};
-        }
-    };
-
-    message<> dict_msg { this, "dict",
-        "Sets the complete state from a NAMED dictionary: the name looks up a registered dictionary (a dict object created with a name argument) and applies it -- the same schema as the dictionary message.",
-        MIN_FUNCTION {
-            if (args.empty())
-                return {};
-            const auto nm = static_cast<symbol>(args[0]);
-            auto inst = max::dictobj_findregistered_retain(nm);
-            if (!inst) {
-                cerr << "dict: no dictionary named \""
-                     << std::string(nm) << "\" is registered" << endl;
-                return {};
-            }
-            apply_state_dict(inst);
-            max::dictobj_release(inst);
-            return {};
-        }
-    };
-
-    // dumpdict: the dump's mirror -- the COMPLETE state as ONE
-    // dictionary out the dumpout. the message is "dictionary" plus
+    // getsettings: the COMPLETE state as ONE dictionary out the
+    // dumpout, emitted as "settings" plus
     // the dict's REGISTERED NAME (a symbol) -- that is the
     // documented Max convention (the dict vignette: "the word
     // dictionary followed by the name of a dictionary"; the same
@@ -1414,11 +1313,11 @@ public:
     // INBOUND dictionary message still accepts BOTH forms (the
     // atom from min-devkit-style senders, the name from every Max
     // dict object's outlet)
-    message<> dumpdict_msg { this, "dumpdict",
-        "Reports the complete state out the dumpout as one dictionary, sent as the message dictionary followed by its registered name (catch it with a dict object, store it, morph it, write it to a file). The dictionary carries the exciters list -- the roster's identity card -- plus every exciter's parameters and gate, the pickups, the inputs and the globals. The schema is the same one the dictionary message accepts, so the round trip works: dumpdict into a dict object, then send that dict back (the exciters list is validated on the way in).",
+    message<> getsettings_msg { this, "getsettings",
+        "Reports the complete state out the dumpout as one dictionary, emitted as settings dictionary followed by the registered name. The Max dict convention under the getsettings verb: [route settings] feeds a dict object directly, and coll stores the whole line. Recall it by sending that dictionary back -- the settings message takes settings dictionary plus the name (the relayed line), a bare name, or a dict object's outlet straight into this inlet. The dictionary carries a type key (modal~), the exciters list (the roster's identity card, matched exactly on the way in or the whole dict is refused), every exciter's parameters and gate, the pickups, the inputs and the globals. The registered name is fixed per object and re-registered on every getsettings, so the registered dict is a live view of the current state: copy it into your own named dict or a dictfile to keep a version.",
         MIN_FUNCTION {
             std::ostringstream nm;
-            nm << "mlmat_modal_state_" << std::hex
+            nm << "mlmat_modal_settings_" << std::hex
                << reinterpret_cast<std::uintptr_t>(static_cast<void*>(this));
             max::t_symbol* name = max::gensym(nm.str().c_str());
             bool existed = false;
@@ -1446,8 +1345,9 @@ public:
             };
 
             // the exciters: the ROSTER as the dict's identity card
-            // (dumpdict always emits it; the dictionary message
+            // (getsettings always emits it; the settings recall
             // requires the exact match or refuses everything)
+            append(inst, "type", { atom(symbol("modal~")) });
             atoms roster;
             exciters_as_atoms(roster);
             append(inst, "exciters", roster);
@@ -1520,7 +1420,8 @@ public:
             append(gd, "pluckpos", { atom(m_pluck_x), atom(m_pluck_y) });
             append_sub(inst, "globals", gd);
 
-            m_dumpout->send({ atom("dictionary"), atom(symbol(name)) });
+            m_dumpout->send({ atom("settings"), atom("dictionary"),
+                               atom(symbol(name)) });
             if (existed)
                 max::dictobj_release(inst);   // drop our retain
             return {};

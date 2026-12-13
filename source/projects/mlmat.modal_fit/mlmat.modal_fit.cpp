@@ -43,7 +43,7 @@
 // the v2 structure match: the family fit is pure (the shared fit
 // header); the final SOLVE rides the package's own physics
 // (armadillo-backed, same as the decompose -- the emitted model
-// and a dumpfit-derived decompose reproduce each other exactly)
+// and a getfit-derived decompose reproduce each other exactly)
 #include "../shared/mlmat_modal_physics.hpp"
 
 #include <armadillo>
@@ -110,7 +110,7 @@ public:
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED       { "mlmat.spectral_peaks, mlmat.buffer_stft, mlmat.modal~, mlmat.modal_decompose" };
 
-    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be one stable partial each, or the fits mix partials). This object fits each partial's ring-down and speaks mlmat.modal~'s matrix format: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording plays. The fit needs a ring-down -- an impulsive strike or pluck, not a sustained bow or breath -- and a recording carries no mode shapes or modal masses, so outlet 1 emits a constant shape matrix (the model is a bank of resonators; the wind exciters run at nominal calibration). Structure matching changes that: the fit solves the package's own physics -- physical frequencies with the fitted damping, real modal masses and real mode shapes -- so pickups, exciters, the touch and the Mass object all work spatially on your recording. The dumpout is a routable status bus: [route fit model dictionary] separates the fit reports, the model announcements, and dumpfit's dictionary. An applied model dictionary IS the model: present keys are used as-is, absent keys take the canonical defaults, and the object builds and emits it immediately (pure physics, no recording involved). dumpfit's output only grades the model against the recording; a dump fed straight back rebuilds the same model, and the values are hard-typeable into a mlmat.modal_decompose for a fully editable instrument; clearmodel returns to fitting the recording. Structure matching fits the line families and the 2d structures alike: membrane and plate recover TWO parameters (the scale and the aspect, height over width, swept square to 4:1), circular its one-scalar Bessel ladder -- a resolvable drum head or a plate recording lands on its own family with the aspect recovered. The selection carries an evidence bar: a family is only chosen when it claims more partials than twice its parameter count (a few partials cannot test a ladder, and a two-parameter lattice can thread almost any small set to machine precision), so thin evidence falls back to the measured partials with a console explanation. The line structures' frequency-degenerate pairs (string versus rod, both harmonic) are indistinguishable from frequencies alone -- pick by intent."};
+    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be one stable partial each, or the fits mix partials). This object fits each partial's ring-down and speaks mlmat.modal~'s matrix format: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording plays. The fit needs a ring-down -- an impulsive strike or pluck, not a sustained bow or breath -- and a recording carries no mode shapes or modal masses, so outlet 1 emits a constant shape matrix (the model is a bank of resonators; the wind exciters run at nominal calibration). Structure matching changes that: the fit solves the package's own physics -- physical frequencies with the fitted damping, real modal masses and real mode shapes -- so pickups, exciters, the touch and the Mass object all work spatially on your recording. The dumpout speaks when asked (pull only): getfit emits the last analysis as the message fit followed by its dictionary's registered name, and the model announcements (model plus a name when a dictionary applies, model cleared when one retires) are its only other voice -- [route fit model] is the whole bus. An applied model dictionary IS the model: present keys are used as-is, absent keys take the canonical defaults, and the object builds and emits it immediately (pure physics, no recording involved). getfit's output only grades the model against the recording; a getfit dictionary fed straight back rebuilds the same model, and the values are hard-typeable into a mlmat.modal_decompose for a fully editable instrument; clearmodel returns to fitting the recording. Structure matching fits the line families and the 2d structures alike: membrane and plate recover TWO parameters (the scale and the aspect, height over width, swept square to 4:1), circular its one-scalar Bessel ladder -- a resolvable drum head or a plate recording lands on its own family with the aspect recovered. The selection carries an evidence bar: a family is only chosen when it claims more partials than twice its parameter count (a few partials cannot test a ladder, and a two-parameter lattice can thread almost any small set to machine precision), so thin evidence falls back to the measured partials with a console explanation. The line structures' frequency-degenerate pairs (string versus rod, both harmonic) are indistinguishable from frequencies alone -- pick by intent."};
 
     // the APPLIED MODEL DICTIONARY: present keys are the model
     // (used as-is), absent keys the canonical defaults -- the
@@ -209,7 +209,7 @@ public:
     // matching solve
     attribute<symbol> structure { this, "structure", "auto",
         description {
-            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via dumpfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). membrane, plate and circular fit the 2d lattices: two parameters (the scale and the aspect -- height over width, swept square to 4:1; the circular is a one-scalar Bessel ladder), so a resolvable drum head or a plate recording lands on its own family with the aspect recovered. Structure matching needs evidence: a family is only chosen when it claims more partials than twice its parameter count (the one-scalar ladders need 3, the 2d lattices 5), and the 2d families pay a small parameter toll in the ranking -- two or three partials cannot test any ladder, and when no family clears its bar the recording is re-rung as measured partials with a console explanation (the per-family scores stay on dumpfit)."
+            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via getfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). membrane, plate and circular fit the 2d lattices: two parameters (the scale and the aspect -- height over width, swept square to 4:1; the circular is a one-scalar Bessel ladder), so a resolvable drum head or a plate recording lands on its own family with the aspect recovered. Structure matching needs evidence: a family is only chosen when it claims more partials than twice its parameter count (the one-scalar ladders need 3, the 2d lattices 5), and the 2d families pay a small parameter toll in the ranking -- two or three partials cannot test any ladder, and when no family clears its bar the recording is re-rung as measured partials with a console explanation (the per-family scores stay in the getfit dictionary)."
         },
         range {"partials", "auto", "bar", "beam", "string", "rod", "tube", "membrane", "plate", "circular"},
         setter { MIN_FUNCTION {
@@ -244,7 +244,7 @@ public:
     // --- the dictionary interface (the same machinery modal~
     // carries): the INBOUND dictionary pins the fit's physical
     // parameters (a present key is pinned, an absent one is
-    // fitted freely -- the same schema dumpfit emits, so a dump
+    // fitted freely -- the same schema getfit emits, so a get
     // fed back reproduces the fit); the tube's sealed key also
     // selects the stopped variant. the pins are sticky until the
     // next dictionary
@@ -619,7 +619,7 @@ public:
             }
             if (!mlmat::modal::family_from_name(nm, m.family)) {
                 cerr << "modal_fit: unknown structure \"" << nm
-                     << "\" in the dictionary (bar, beam, string, rod, tube)."
+                     << "\" in the dictionary (bar, beam, string, rod, tube, membrane, plate, circular)."
                      << endl;
                 return;
             }
@@ -720,49 +720,67 @@ public:
 
     // the inbound dictionary (the atom form from a [dict]
     // object's outlet, or the name form from the dict message)
-    message<> dictionary_msg { this, "dictionary",
-        "Applies a MODEL dictionary and emits it immediately. The dict IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object solves those parameters directly (pure physics: no recording involved, so no re-bang is needed -- edit a value, hear the change). structure selects the family (sealed the tube's stopped variant, modes the emitted mode count); the spectral_peaks output, when it arrives, only GRADES the model against the recording (the claims, the residual column) -- it never rebuilds it. The schema is the same one dumpfit emits, so a dump fed straight back rebuilds the same model. clearmodel returns to fitting the recording, and changing the structure attribute clears the dictionary too -- the dict is a model within the current mode, and switching modes retires it (announced as model cleared, so a stale dictionary can never silently veto a deliberate mode switch).",
+    // the fit dictionary apply (getfit's mirror): BOTH forms -- the
+    // dict ATOM from a [dict] object's outlet, or fit <name> (a
+    // registered dictionary -- every Max dict object's name form).
+    // structure partials IS clearmodel (the evidence bar's refusal
+    // dict round-trips: its model is the measured partials)
+    message<> fit_msg { this, "fit",
+        "Applies a model dictionary and emits it immediately. The fit message takes fit dictionary plus the name (the relayed getfit line), a bare registered name, a dict object's outlet straight into this inlet, or the getfit output fed back. The dict IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object solves those parameters directly (pure physics: no recording involved, so no re-bang is needed -- edit a value, hear the change). structure selects the family (sealed the tube's stopped variant, modes the emitted mode count), and structure partials is clearmodel -- the evidence bar's refusal dict round-trips, back to fitting the recording. The spectral_peaks output, when it arrives, only GRADES the model against the recording (the claims, the residual column) -- it never rebuilds it. The schema is the same one getfit emits, so a getfit output fed straight back rebuilds the same model. A type key naming a different object is refused.",
         MIN_FUNCTION {
             if (args.empty())
                 return {};
+            // the relayed line is "fit dictionary <name>" (the Max
+            // dict convention, so [route fit] feeds a dict object
+            // directly); a bare name is accepted too
+            atoms as(args);
+            if (as[0].a_type == c74::max::A_SYM
+                && static_cast<symbol>(as[0]) == symbol("dictionary")) {
+                if (as.size() < 2)
+                    return {};
+                as.erase(as.begin());
+            }
+            max::t_dictionary* inst = nullptr;
+            bool retained = false;
             const auto raw = const_cast<max::t_atom*>(
-                static_cast<const max::t_atom*>(&args[0]));
+                static_cast<const max::t_atom*>(&as[0]));
             if (max::atomisdictionary(raw)) {
-                apply_fit_dict(static_cast<max::t_dictionary*>(max::atom_getobj(raw)));
+                inst = static_cast<max::t_dictionary*>(max::atom_getobj(raw));
             } else {
                 const auto nm = static_cast<symbol>(args[0]);
-                auto inst = max::dictobj_findregistered_retain(nm);
+                inst = max::dictobj_findregistered_retain(nm);
                 if (!inst) {
-                    cerr << "dictionary: no dictionary named \""
+                    cerr << "fit: no dictionary named \""
                          << std::string(nm) << "\" is registered" << endl;
                     return {};
                 }
-                apply_fit_dict(inst);
-                max::dictobj_release(inst);
+                retained = true;
             }
-            return {};
-        }
-    };
-
-    message<> dict_msg { this, "dict",
-        "Pins the fit from a NAMED dictionary: the name looks up a registered dictionary and applies it -- the same schema as the dictionary message.",
-        MIN_FUNCTION {
-            if (args.empty())
-                return {};
-            const auto nm = static_cast<symbol>(args[0]);
-            auto inst = max::dictobj_findregistered_retain(nm);
-            if (!inst) {
-                cerr << "dict: no dictionary named \""
-                     << std::string(nm) << "\" is registered" << endl;
-                return {};
+            // the TYPE CARD
+            long tac = 0;
+            max::t_atom* tav = nullptr;
+            if (max::dictionary_getatoms(inst, max::gensym("type"),
+                                         &tac, &tav)
+                    == c74::max::MAX_ERR_NONE && tac > 0) {
+                atom a;
+                a = tav[0];
+                const auto t = static_cast<symbol>(a);
+                if (t != symbol("modal_fit")) {
+                    cerr << "fit: refused -- this dictionary's type is \""
+                         << std::string(t) << "\" (not modal_fit)." << endl;
+                    if (retained)
+                        max::dictobj_release(inst);
+                    return {};
+                }
             }
             apply_fit_dict(inst);
-            max::dictobj_release(inst);
+            if (retained)
+                max::dictobj_release(inst);
             return {};
         }
     };
 
-    // dumpfit: the fit's identity as a dictionary out the
+    // getfit: the fit's identity as a dictionary out the
     // dumpout ("dictionary" followed by its registered name, the
     // same convention the modal~ dict round settled): the fitted
     // parameterization (hard-type it into a modal_decompose for
@@ -813,7 +831,10 @@ public:
         // own schema, so a dump round-trips as the partials model
         if (best < 0) {
             putsym("structure", "partials");
+            putsym("type", "modal_fit");
             put("modes", static_cast<double>(n_modes));
+            put("fitted", static_cast<double>(m_last_fitted));
+            put("rejected", static_cast<double>(m_last_rejected));
             max::t_dictionary* rank0 = max::dictionary_new();
             for (const auto& f : fits) {
                 max::t_atom a;
@@ -824,9 +845,13 @@ public:
             }
             max::dictionary_appenddictionary(inst, max::gensym("ranking"),
                                              reinterpret_cast<max::t_object*>(rank0));
-            max::t_atom da0;
-            max::atom_setsym(&da0, name);
-            max::outlet_anything(m_dumpout, max::gensym("dictionary"), 1, &da0);
+            // "fit dictionary <name>" -- the Max dict convention
+            // under the get* verb: [route fit] feeds a dict object
+            // directly
+            max::t_atom da0[2];
+            max::atom_setsym(&da0[0], max::gensym("dictionary"));
+            max::atom_setsym(&da0[1], name);
+            max::outlet_anything(m_dumpout, max::gensym("fit"), 2, da0);
             if (existed)
                 max::dictobj_release(inst);
             return;
@@ -878,11 +903,15 @@ public:
                 put("area", p.area);
             }
         }
+        putsym("type", "modal_fit");
         put("damping", r.damping_pct);
         put("dampalpha", r.dampalpha_pct);
         put("dampbeta", r.dampbeta_pct);
         put("f1", r.f1);
         put("score", tolled_score(r));
+        put("fitted", static_cast<double>(m_last_fitted));
+        put("rejected", static_cast<double>(m_last_rejected));
+        put("claimed", static_cast<double>(m_last_claimed));
         put("modes", static_cast<double>(n_modes));   // the round
         // trip rebuilds THIS model, not the max_modes cap
         // the ranking (auto: every family tried; a single family:
@@ -896,16 +925,17 @@ public:
         }
         max::dictionary_appenddictionary(inst, max::gensym("ranking"),
                                          reinterpret_cast<max::t_object*>(rank));
-        max::t_atom da;
-        max::atom_setsym(&da, name);
-        max::outlet_anything(m_dumpout, max::gensym("dictionary"), 1, &da);
+        max::t_atom da[2];
+        max::atom_setsym(&da[0], max::gensym("dictionary"));
+        max::atom_setsym(&da[1], name);
+        max::outlet_anything(m_dumpout, max::gensym("fit"), 2, da);
         if (existed)
             max::dictobj_release(inst);   // drop our retain
     }
 
-    // the LAST analysis (dumpfit is the ONLY emission point --
+    // the LAST analysis (getfit is the ONLY emission point --
     // the dumpout carries only what you ask for, the same
-    // convention as modal~'s dumpdict): the match stores its
+    // convention as modal~'s getsettings): the match stores its
     // fits, the partials mode stores its summary
     // has ANY model been written to the output matrices? (the
     // zero-push guard: the mop pushes after every calc, so a
@@ -916,9 +946,12 @@ public:
     long m_last_best = 0;
     double m_last_dist_cap = 0.0;   ///< the selection's cap (the
                                     ///< toll's scale), stored with
-                                    ///< the fits so dumpfit's
+                                    ///< the fits so getfit's
                                     ///< ranking matches the decision
     long m_last_modes = 0;
+    long m_last_fitted = 0;    ///< tracks that cleared the gates
+    long m_last_rejected = 0;  ///< tracks the gates rejected
+    long m_last_claimed = 0;   ///< partials the winning family claimed
     bool m_have_summary = false;
     long m_summary_modes = 0;
     double m_summary_f0 = 0.0, m_summary_t60 = 0.0;
@@ -953,15 +986,23 @@ public:
         put("modes", static_cast<double>(m_summary_modes));
         put("fundamental", m_summary_f0);
         put("t60", m_summary_t60);
-        max::t_atom da;
-        max::atom_setsym(&da, name);
-        max::outlet_anything(m_dumpout, max::gensym("dictionary"), 1, &da);
+        max::t_atom da[2];
+        max::atom_setsym(&da[0], max::gensym("dictionary"));
+        max::atom_setsym(&da[1], name);
+        max::outlet_anything(m_dumpout, max::gensym("fit"), 2, da);
         if (existed)
             max::dictobj_release(inst);   // drop our retain
     }
 
-    message<> dumpfit_msg { this, "dumpfit",
-        "Emits the last analysis's dictionary out the dumpout (the dictionary message is the only emission point for the DICT -- the dumpout otherwise carries the routable status messages: fit after every analysis, model when a model dictionary emits). In the structure modes: the fitted parameterization, the damping, the score, the mode count and the residual ranking -- hard-type it into a modal_decompose for an editable instrument, or feed it back to build that model. In partials mode: the summary (structure, modes, fundamental, t60).",
+    // `getstate` is a BUILT-IN Max message, and this object
+    // deliberately owns no message by that name: the built-in
+    // (the wrapped-object attribute dump) answers it, exactly as
+    // it does for every other wrapped object in Max. this
+    // object's state IS the fit dictionary -- getfit is the one
+    // verb (the message below documents that in its description)
+
+    message<> getfit_msg { this, "getfit",
+        "Reports the last analysis out the dumpout as one dictionary, emitted as fit dictionary followed by the registered name. The Max dict convention under the getfit verb ([route fit] feeds a dict object directly), and the pull-only dumpout carries nothing else per analysis. In the structure modes the dictionary carries the fitted parameterization (structure and its family keys, the damping triple, the fitted and claimed counts), the score, the mode count and the tolled per-family ranking -- hard-type it into a modal_decompose for an editable instrument, or feed it back to build that model. When the evidence bar refused every family, it carries structure partials plus the ranking. In partials mode: the summary (structure, modes, fundamental, t60, the fitted and rejected counts). The registered name is fixed per object and re-registered on every getfit, so copy it into your own named dict to keep a version.",
         MIN_FUNCTION {
             if (!m_last_fits.empty()) {
                 emit_fit_dict(min::object_base::maxobj(), m_last_fits,
@@ -969,7 +1010,7 @@ public:
             } else if (m_have_summary) {
                 emit_summary_dict(min::object_base::maxobj());
             } else {
-                cerr << "dumpfit: no analysis yet (send the tracked peaks matrix first)." << endl;
+                cerr << "getfit: no analysis yet (send the tracked peaks matrix first)." << endl;
             }
             return {};
         }
@@ -1000,7 +1041,7 @@ public:
 
     // the canonical custom-mop sequence (see the decompose and
     // AGENTS.md): create the dumpout outlet OURSELVES, register
-    // it with the obex and CAPTURE the pointer -- dumpfit
+    // it with the obex and CAPTURE the pointer -- getfit
     // emits directly on it. the getter forms do NOT work: the
     // decompose's object_obex_dumpout indirection silently lost
     // the pitch message, and this object's first version used
@@ -1237,7 +1278,7 @@ public:
                     // landed -- a no-op str.replace -- and the
                     // object's membrane fits ran with 7850 kg/m^2;
                     // the frequencies are density-free, which is
-                    // why it played correctly while dumpfit's
+                    // why it played correctly while getfit's
                     // tension was absurd)
                     mlmat::modal::structure_params_t canon;
                     if (fam == mlmat::modal::match_family::circular) {
@@ -1267,14 +1308,14 @@ public:
                         " too few partials claimed to test any ladder"
                         " (the evidence bar). The recording is re-rung"
                         " as measured partials; the per-family scores"
-                        " are on the dumpout (dumpfit). Loosen the"
+                        " are in the getfit dictionary. Loosen the"
                         " spectral gates (min_lifetime, max_freq_drift,"
                         " threshold) or try a longer ring." << endl;
 
             // --- the emitted model ---
             // partials: the measured rows (mode_index >= 0), 2-plane
             // params, constant shapes. match: the family's SOLVE
-            // (the package's own physics -- a dumpfit-derived
+            // (the package's own physics -- a getfit-derived
             // decompose reproduces this exactly) with claims
             // recomputed against the solved spectrum, plus the
             // hybrid appends
@@ -1660,7 +1701,7 @@ public:
             // ---- the `fit` status message (the routable
             // dumpout bus; the informational console prints are
             // gone -- the full parameterization rides the
-            // dumpfit dictionary) ----
+            // getfit dictionary) ----
             long n_fitted = 0, n_rejected = 0;
             for (const auto& r : rows) {
                 if (r.fitted)
@@ -1668,37 +1709,21 @@ public:
                 else if (r.lifetime > 0)
                     ++n_rejected;
             }
-            if (!do_match || !mr) {
-                atoms m { atom(static_cast<double>(n_modes)),
-                          atom(static_cast<double>(n_fitted)),
-                          atom(static_cast<double>(n_rejected)) };
-                for (const auto& r : rows)
-                    if (r.mode_index == 0) {
-                        m.push_back(atom(r.freq));
-                        m.push_back(atom((r.sigma > 0.0)
-                            ? std::log(1000.0) / r.sigma : 0.0));
-                        break;
-                    }
-                emit_status("fit", m);   // [route fit] -> the partials
-                                        // stream: <modes> <fitted>
-                                        // <rejected> [<f0> <t60>]
-            } else {
-                const mlmat::modal::match_result_t& r = *mr;
-                long claimed = 0;
+            // PULL ONLY (the state round): the dumpout carries
+            // only what you ask for -- no auto-report per
+            // analysis; the result waits in the fit dictionary
+            // (getfit), and the counts ride it
+            m_last_fitted = n_fitted;
+            m_last_rejected = n_rejected;
+            m_last_claimed = 0;
+            if (do_match && mr) {
                 for (long i = 0; i < tracks; ++i)
                     if (report_claimed[static_cast<size_t>(i)])
-                        ++claimed;
-                // fit <family> <modes> <claimed> <score> -- the
-                // full parameterization (damping, the fitted
-                // free parameter) rides the dumpfit dictionary
-                atoms fam { atom(symbol(family_report)),
-                            atom(static_cast<double>(n_modes)),
-                            atom(static_cast<double>(claimed)),
-                            atom(r.score) };
-                emit_status("fit", fam);
+                        ++m_last_claimed;
             }
+            (void)family_report;
 
-            // ---- store the last analysis (dumpfit is the only
+            // ---- store the last analysis (getfit is the only
             // emission point; no auto-emit on the dumpout) ----
             m_last_fits = fits;
             m_last_best = best;

@@ -140,12 +140,17 @@ public:
     // exist -- the m_defaults_ready guard short-circuits that
     // pass, and the constructor body arms it
     bool m_defaults_ready = false;
+    bool m_silent_defaults = false;   ///< a settings recall suppresses
+                                      ///< the structure-reset console
+                                      ///< line (the dict's own values
+                                      ///< overwrite the canonicals
+                                      ///< immediately after)
     min::symbol m_current_structure;
     void apply_family_defaults(min::symbol fam);
 
     attribute<min::symbol> type { this, "structure", "bar",
         description {
-            "Structure to solve: bar, beam, membrane, string, rod, tube, plate or circular. Bar is a free-free flexural beam (marimba-style), beam a fixed-free cantilever, membrane a rectangle fixed on all edges, string a wire under tension fixed at both ends, rod a free-free longitudinal wave guide excited by axial strikes, tube an air column (stopped with <at>sealed</at>), plate a simply-supported rectangle, circular a round drum head. Choosing a structure resets that family's attributes to its own canonical instrument (string: a 0.05 square-millimeter wire at 80 N; rod: 2 m; beam: a 0.15 m tine; membrane: a 0.2 kg-per-square-meter head; circular: a 0.2 m radius drum; with the family's own damping), announced with one console line -- set your own values afterwards, and bang to solve."
+            "Structure to solve: bar, beam, membrane, string, rod, tube, plate or circular. Bar is a free-free flexural beam (marimba-style), beam a fixed-free cantilever, membrane a rectangle fixed on all edges, string a wire under tension fixed at both ends, rod a free-free longitudinal wave guide excited by axial strikes, tube an air column (stopped with <at>sealed</at>), plate a simply-supported rectangle, circular a round drum head. Choosing a structure resets that family's attributes to its own canonical instrument (string: a 0.05 square-millimeter wire at 80 N; rod: 2 m; beam: a 0.15 m tine; membrane: a 0.2 kg-per-square-meter head; circular: a 0.2 m radius drum; with the family's own damping), announced with one console line -- a settings recall suppresses the line, since its own values overwrite the canonicals immediately after. Set your own values afterwards, and bang to solve."
         },
         range {"bar", "beam", "membrane", "string", "rod", "tube", "plate", "circular"},
         setter { MIN_FUNCTION {
@@ -319,10 +324,50 @@ public:
     // async solve directly (the same last-write-wins stream a
     // dragged parameter produces)
     message<> holes { this, "holes",
-        "Place, update, close or clear the tube's tone holes: holes pos openness (0-1, 1 = the full hole), holes pos closes that hole, holes clear removes all. Each message re-solves the tube immediately (sub-millisecond), and mlmat.modal~ carries its ringing state across the flip, so the note holds while fingering.",
+        "Place, update, close or clear the tube's tone holes: holes pos openness (0-1, 1 = the full hole), holes pos closes that hole, holes clear removes all. A dictionary argument (a dict object's outlet, or a registered dictionary's name -- the getholes output) replaces the whole fingering in one step. Each message re-solves the tube immediately (sub-millisecond), and mlmat.modal~ carries its ringing state across the flip, so the note holds while fingering.",
         MIN_FUNCTION {
             if (args.empty())
                 return {};
+            // the DICTIONARY forms: a dict atom (a [dict] object's
+            // outlet) or a registered name (the getholes output) --
+            // a float first argument is the position grammar
+            const auto raw0 = const_cast<max::t_atom*>(
+                static_cast<const max::t_atom*>(&args[0]));
+            if (max::atomisdictionary(raw0)) {
+                apply_holes_dict(static_cast<max::t_dictionary*>(
+                    max::atom_getobj(raw0)));
+                return {};
+            }
+            // "holes dictionary <name>": the relayed getholes line
+            if (args[0].a_type == c74::max::A_SYM
+                && atom(args[0]) == "dictionary") {
+                if (args.size() < 2)
+                    return {};
+                const auto nm = static_cast<symbol>(args[1]);
+                auto inst = max::dictobj_findregistered_retain(nm);
+                if (!inst) {
+                    cerr << "holes: no dictionary named \""
+                         << std::string(nm) << "\" is registered" << endl;
+                    return {};
+                }
+                apply_holes_dict(inst);
+                max::dictobj_release(inst);
+                return {};
+            }
+            if (args[0].a_type == c74::max::A_SYM
+                && (atom(args[0]) != "clear"
+                    && atom(args[0]) != "dictionary")) {
+                const auto nm = static_cast<symbol>(args[0]);
+                auto inst = max::dictobj_findregistered_retain(nm);
+                if (!inst) {
+                    cerr << "holes: no dictionary named \""
+                         << std::string(nm) << "\" is registered" << endl;
+                    return {};
+                }
+                apply_holes_dict(inst);
+                max::dictobj_release(inst);
+                return {};
+            }
             if (atom(args[0]) == "clear") {
                 m_holes.clear();
             } else {
@@ -351,50 +396,280 @@ public:
         }
     };
 
-    // the holes QUERY: the write-only gap closed -- the current
-    // fingering reported out the dumpout as relayable holes
-    // messages (sorted by position; route through coll to store,
-    // send back to recall). an empty fingering reports holes clear
-    message<> dumpholes { this, "dumpholes",
-        "Reports the tube's current tone holes out the dumpout as relayable messages: holes pos openness for each hole in position order, or holes clear when there are none. Relay the dumpout back into the inlet to recall the fingering; route through coll to store it.",
+    // --- the get* contract (the state round): every get emits ONE
+    // registered dictionary on the dumpout, as its own verb plus
+    // the dictionary's name -- [route state holes pitch] is the
+    // whole dumpout story, dictionaries only, no line dumps. the
+    // name is fixed per object and re-registered on every get, so
+    // the registered dict is a LIVE VIEW of the current state:
+    // copy it into your own named dict (or a dictfile) at the
+    // moment you want to keep a version. the same verbs return:
+    // state <name> / holes <name> (or the dict object's atom
+    // straight into the inlet) applies -- the round trip
+    template <typename Fill>
+    void emit_get_dict(const char* verb, Fill fill)
+    {
+        std::ostringstream nm;
+        nm << "mlmat_modal_decompose_" << verb << "_"
+           << std::hex
+           << reinterpret_cast<std::uintptr_t>(static_cast<void*>(this));
+        max::t_symbol* name = max::gensym(nm.str().c_str());
+        bool existed = false;
+        auto inst = max::dictobj_findregistered_retain(name);
+        if (inst)
+            existed = true;
+        else {
+            inst = max::dictionary_new();
+            inst = max::dictobj_register(inst, &name);
+            // the registry holds the reference
+        }
+        max::dictionary_clear(inst);
+        fill(inst);
+        // "<verb> dictionary <name>" -- the Max dict convention
+        // (the word dictionary followed by the name), under the
+        // get* verb: [route state] feeds a dict object directly
+        max::t_atom na[2];
+        max::atom_setsym(&na[0], max::gensym("dictionary"));
+        max::atom_setsym(&na[1], name);
+        max::outlet_anything(m_dumpout, max::gensym(verb), 2, na);
+        if (existed)
+            max::dictobj_release(inst);   // drop our retain
+    }
+
+    // the dictionary append helpers (atoms / one nested dict)
+    static void dict_put(max::t_dictionary* d, const char* key,
+                         const atoms& vals)
+    {
+        max::dictionary_appendatoms(d, max::gensym(key),
+            static_cast<long>(vals.size()),
+            const_cast<max::t_atom*>(
+                static_cast<const max::t_atom*>(vals.data())));
+    }
+
+    // the relayed line is "<verb> dictionary <name>" (the Max dict
+    // convention); a bare name is accepted too. returns the
+    // arguments with a leading "dictionary" stripped
+    static atoms strip_dictionary_word(const atoms& as)
+    {
+        if (!as.empty() && as[0].a_type == c74::max::A_SYM
+            && static_cast<symbol>(as[0]) == symbol("dictionary"))
+            return atoms(as.begin() + 1, as.end());
+        return as;
+    }
+
+    // the TYPE CARD check: a dictionary naming a different object
+    // is refused politely (an absent card passes -- hand-typed
+    // dicts predate the card)
+    bool check_dict_type(max::t_dictionary* d, const char* want,
+                         const char* what)
+    {
+        long ac = 0;
+        max::t_atom* av = nullptr;
+        if (max::dictionary_getatoms(d, max::gensym("type"), &ac, &av)
+                == c74::max::MAX_ERR_NONE && ac > 0) {
+            atom a;
+            a = av[0];
+            const auto t = static_cast<symbol>(a);
+            if (t != symbol(want)) {
+                cerr << what << ": refused -- this dictionary's type"
+                        " is \"" << std::string(t) << "\" (not "
+                     << want << ")." << endl;
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // the holes list as one flat [pos openness ...] atom list
+    void holes_as_atoms(atoms& out) const
+    {
+        std::vector<std::pair<double, double>> sorted(m_holes.begin(),
+                                                      m_holes.end());
+        std::sort(sorted.begin(), sorted.end());
+        for (const auto& h : sorted) {
+            out.push_back(atom(h.first));
+            out.push_back(atom(h.second));
+        }
+    }
+
+    // the holes dictionary apply (getholes' mirror): the flat list
+    // replaces the whole fingering, ONE solve
+    void apply_holes_dict(max::t_dictionary* d)
+    {
+        if (!d)
+            return;
+        if (!check_dict_type(d, "modal_decompose", "holes"))
+            return;
+        long ac = 0;
+        max::t_atom* av = nullptr;
+        if (max::dictionary_getatoms(d, max::gensym("holes"), &ac, &av)
+                != c74::max::MAX_ERR_NONE || (ac % 2) != 0) {
+            cerr << "holes dictionary: no even-length holes list"
+                 << endl;
+            return;
+        }
+        std::vector<std::pair<double, double>> hs;
+        for (long k = 0; k + 1 < ac; k += 2) {
+            atom a;
+            a = av[k];
+            const double pos = std::max(0.0, std::min(1.0,
+                static_cast<double>(a)));
+            a = av[k + 1];
+            const double open = std::max(0.0, std::min(1.0,
+                static_cast<double>(a)));
+            hs.push_back({ pos, open });
+        }
+        if (type != min::symbol("tube")) {
+            cerr << "tone holes apply to the tube structure." << endl;
+            return;
+        }
+        m_holes = std::move(hs);
+        start_solve();
+    }
+
+    message<> getholes_msg { this, "getholes",
+        "Reports the current tone-hole fingering out the dumpout as one dictionary, emitted as holes dictionary followed by the registered name. The Max dict convention under the getholes verb: [route holes] feeds a dict object directly, and coll stores the whole line. Recall it with holes dictionary plus the name (the relayed line), a bare name, or the dict object's outlet straight into this inlet -- the flat pos openness list replaces the whole fingering in one step and re-solves. The registered name is fixed per object and re-registered on every getholes, so copy it into your own named dict to keep a version.",
         MIN_FUNCTION {
-            // emitted on the raw outlet pointer (the pitch path's
-            // convention -- m_dumpout is a void*, not a min outlet)
-            if (m_holes.empty()) {
-                max::t_atom a;
-                max::atom_setsym(&a, max::gensym("clear"));
-                max::outlet_anything(m_dumpout, max::gensym("holes"), 1, &a);
-                return {};
-            }
-            std::vector<std::pair<double, double>> sorted(m_holes.begin(),
-                                                         m_holes.end());
-            std::sort(sorted.begin(), sorted.end());
-            for (const auto& h : sorted) {
-                max::t_atom a[2];
-                max::atom_setfloat(&a[0], static_cast<max::t_atom_float>(h.first));
-                max::atom_setfloat(&a[1],
-                    static_cast<max::t_atom_float>(h.second));
-                max::outlet_anything(m_dumpout, max::gensym("holes"), 2, a);
-            }
+            emit_get_dict("holes", [&](max::t_dictionary* d) {
+                atoms tv { atom(symbol("modal_decompose")) };
+                dict_put(d, "type", tv);
+                atoms hv;
+                holes_as_atoms(hv);
+                dict_put(d, "holes", hv);
+            });
             return {};
         }
     };
 
-    // the fingering matrix: a 1-plane 2d matrix with a single row
-    // -- the openness sampled along the tube (position space, like
-    // every position: 0 = the open end, 1 = the mouthpiece). the
-    // drawable, MIDI-automatable fingering: fill a jit.matrix
-    // from anything (matrixctrl, pattr, jit.gl...), name it, send
-    // fingering <name>. replaces the whole fingering (use holes
-    // messages for incremental updates)
-    message<> fingering { this, "fingering",
-        "Load the whole fingering from a named 1-plane single-row matrix: the tone-hole openness sampled along the tube (index 0 = the open end, the last index = the mouthpiece end, values 0 closed to 1 fully open). Replaces the current fingering and re-solves. Use with the holes message for incremental updates.",
+    // getsettings: EVERY attribute plus the fingering, one dictionary
+    // -- the one-verb instrument preset this object never had
+    message<> getsettings_msg { this, "getsettings",
+        "Reports the complete state out the dumpout as one dictionary, emitted as settings dictionary followed by the registered name. The Max dict convention under the getsettings verb: [route settings] feeds a dict object directly, and coll stores the whole line. The dictionary carries a type key (modal_decompose), every attribute (the structure, its parameters, the damping triple, the tone-hole geometry) and the current fingering as a flat holes list -- a complete instrument preset in one message. Recall it with settings dictionary plus the name (the relayed line), a bare name, or a dict object's outlet straight into this inlet: the structure key applies first -- switching structures resets the family's defaults, silently, before the dictionary's own values overwrite them -- every other key routes through its attribute's own setter, the holes list replaces the fingering, and the recalled state solves immediately. The registered name is fixed per object and re-registered on every getsettings, so copy it into your own named dict or a dictfile to keep a version.",
+        MIN_FUNCTION {
+            emit_get_dict("settings", [&](max::t_dictionary* d) {
+                atoms tv { atom(symbol("modal_decompose")) };
+                dict_put(d, "type", tv);
+                for (const auto& [nm, attr_ptr] : attributes()) {
+                    const auto& attr = *attr_ptr;
+                    if (attr.visible() == c74::min::visibility::hide)
+                        continue;
+                    dict_put(d, nm.c_str(), attr.get_atoms());
+                }
+                atoms hv;
+                holes_as_atoms(hv);
+                dict_put(d, "holes", hv);
+            });
+            return {};
+        }
+    };
+
+    message<> settings_msg { this, "settings",
+        "Applies a settings dictionary -- the getsettings output (settings dictionary plus the name, the relayed line), a dict object's outlet straight into this inlet, or a bare registered dictionary's name. The structure key applies first (switching structures resets the family's defaults, silently -- the dictionary's values overwrite them immediately after), every other key routes through its attribute's own setter so the clamps cannot be bypassed, the flat holes list replaces the fingering, unknown keys are refused with a console message, a type key naming a different object is refused, and the recalled state solves immediately.",
         MIN_FUNCTION {
             if (args.empty())
                 return {};
-            const auto err = fingering_matrix_input(static_cast<max::t_symbol*>(args[0]));
-            if (!err.empty())
-                cerr << err.c_str() << endl;
+            // "settings dictionary <name>" (the relayed getsettings
+            // line) or a bare name -- the Max dict convention
+            const atoms as = strip_dictionary_word(args);
+            if (as.empty())
+                return {};
+            max::t_dictionary* inst = nullptr;
+            bool retained = false;
+            const auto raw = const_cast<max::t_atom*>(
+                static_cast<const max::t_atom*>(&as[0]));
+            if (max::atomisdictionary(raw)) {
+                inst = static_cast<max::t_dictionary*>(
+                    max::atom_getobj(raw));
+            } else {
+                const auto nm = static_cast<symbol>(args[0]);
+                inst = max::dictobj_findregistered_retain(nm);
+                if (!inst) {
+                    cerr << "settings: no dictionary named \""
+                         << std::string(nm) << "\" is registered"
+                         << endl;
+                    return {};
+                }
+                retained = true;
+            }
+            if (!check_dict_type(inst, "modal_decompose", "settings")) {
+                if (retained)
+                    max::dictobj_release(inst);
+                return {};
+            }
+            // the key walk (ordered -- the structure key must
+            // apply FIRST or the family-defaults reset would
+            // clobber what the dict is about to set)
+            long nk = 0;
+            max::t_symbol** keys = nullptr;
+            max::dictionary_getkeys_ordered(inst, &nk, &keys);
+            auto key_atoms = [&](max::t_symbol* key, atoms& out) {
+                long ac = 0;
+                max::t_atom* av = nullptr;
+                if (max::dictionary_getatoms(inst, key, &ac, &av)
+                        != c74::max::MAX_ERR_NONE)
+                    return false;
+                out.clear();
+                for (long r = 0; r < ac; ++r) {
+                    atom a;
+                    a = av[r];
+                    out.push_back(a);
+                }
+                return true;
+            };
+            // 1. structure, with the reset line suppressed
+            for (long k = 0; k < nk; ++k) {
+                if (keys[k] == max::gensym("structure")) {
+                    atoms as;
+                    if (key_atoms(keys[k], as)) {
+                        m_silent_defaults = true;
+                        type.set(as, true, false);
+                        m_silent_defaults = false;
+                    }
+                }
+            }
+            // 2. every other attribute key through its setter
+            bool have_holes = false;
+            for (long k = 0; k < nk; ++k) {
+                const max::t_symbol* key = keys[k];
+                if (key == max::gensym("structure")
+                    || key == max::gensym("type"))
+                    continue;
+                if (key == max::gensym("holes")) {
+                    have_holes = true;
+                    continue;
+                }
+                const auto& attrs = attributes();
+                const auto it = attrs.find(std::string(key->s_name));
+                if (it == attrs.end()) {
+                    cerr << "settings dictionary: unknown key \""
+                         << key->s_name << "\" -- refused." << endl;
+                    continue;
+                }
+                atoms as;
+                if (key_atoms(const_cast<max::t_symbol*>(key), as))
+                    it->second->set(as, true, false);
+            }
+            // 3. the fingering, wholesale
+            if (have_holes) {
+                atoms hv;
+                if (key_atoms(max::gensym("holes"), hv)
+                        && (hv.size() % 2) == 0 && type == min::symbol("tube")) {
+                    std::vector<std::pair<double, double>> hs;
+                    for (size_t k = 0; k + 1 < hv.size(); k += 2) {
+                        const double pos = std::max(0.0, std::min(1.0,
+                            static_cast<double>(hv[k])));
+                        const double open = std::max(0.0, std::min(1.0,
+                            static_cast<double>(hv[k + 1])));
+                        hs.push_back({ pos, open });
+                    }
+                    m_holes = std::move(hs);
+                }
+            }
+            // 4. the recall solves immediately
+            max::dictionary_freekeys(inst, nk, keys);
+            start_solve();
+            if (retained)
+                max::dictobj_release(inst);
             return {};
         }
     };
@@ -1196,7 +1471,7 @@ void mlmat_modal_decompose::apply_family_defaults(min::symbol fam)
         note("radius 0.2, tension 500, density 0.25, nx 12, ny 8");
         note("damping 3, dampalpha 0, dampbeta 0");
     }
-    if (!list.empty())
+    if (!list.empty() && !m_silent_defaults)
         cout << "structure " << std::string(fam) << ": " << list
              << " -- the family's canonical defaults, bang to solve"
              << endl;

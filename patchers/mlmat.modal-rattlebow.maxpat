@@ -80,7 +80,7 @@
       116.0,
       22.0
      ],
-     "text": "routepass dictionary"
+     "text": "routepass settings"
     }
    },
    {
@@ -98,7 +98,7 @@
       292.0,
       22.0
      ],
-     "text": "dictionary mlmat_modal_state_968609150"
+     "text": "settings dictionary mlmat_modal_settings_968609150"
     }
    },
    {
@@ -771,7 +771,7 @@
       321.0,
       20.0
      ],
-     "text": "the state as ONE dictionary: dumpdict, then recall by name"
+     "text": "the settings as ONE dictionary: getsettings, then recall by name"
     }
    },
    {
@@ -808,7 +808,7 @@
       45.0,
       102.0
      ],
-     "text": "dictionary mlmat_modal_state_968609150"
+     "text": "settings dictionary mlmat_modal_settings_968609150"
     }
    },
    {
@@ -868,7 +868,7 @@
       110.0,
       22.0
      ],
-     "text": "dict rb.state"
+     "text": "settings rb.state"
     }
    },
    {
@@ -901,7 +901,7 @@
       57.0,
       22.0
      ],
-     "text": "dumpdict"
+     "text": "getsettings"
     }
    }
   ],
