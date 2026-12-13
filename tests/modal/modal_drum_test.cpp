@@ -128,7 +128,8 @@ struct chain_result_t {
 
 static chain_result_t run_chain(const std::vector<float>& audio,
                                 double sr, int fftsize, int overlap,
-                                float threshold_db, size_t max_peaks)
+                                float threshold_db, size_t max_peaks,
+                                double max_freq_drift = 0.5)
 {
     chain_result_t res;
 
@@ -180,7 +181,7 @@ static chain_result_t run_chain(const std::vector<float>& audio,
     cfg.samplerate = sr;
     cfg.min_lifetime = 5;
     cfg.fit_floor_db = 60.0;
-    cfg.max_freq_drift = 0.05;
+    cfg.max_freq_drift = max_freq_drift;
     cfg.merge_hz = 0.0;
     cfg.max_modes = 32;
     cfg.match_tolerance = 0.10;
@@ -261,7 +262,7 @@ int main()
     chain_result_t at_2048_4, at_4096_8;
     for (const auto& s : sweep) {
         const chain_result_t r = run_chain(audio, sr, s.fft, s.ov,
-                                           -60.0f, 16);
+                                           -30.0f, 16);
         std::printf("fft %4d ov %d: %2ld fitted (of %ld slots),"
                     " raw-best %-9s %.3g, selected %s\n",
                     s.fft, s.ov, r.fitted, r.tracks,
@@ -323,6 +324,59 @@ int main()
                   && r.ranking[static_cast<size_t>(r.selected)]
                          .family == match_family::circular,
               "long-ring tom: circular wins outright");
+    }
+
+    // ---- the DRIFT-GATE SWEEP (the default round): the 5
+    // percent default killed the merged beating pairs on real
+    // drum material (the user's yields were 2-3 partials), so
+    // measure what each candidate default ADMITS -- true-mode
+    // partials vs noise slots (the test knows the ground truth:
+    // a survivor within 2 percent of a solved mode frequency is
+    // a mode hit, anything else is contamination) -- and whether
+    // the selection guards still hold
+    {
+        std::printf("\nthe drift sweep (fft 2048 ov 4, threshold -60):\n");
+        const double drifts[] = { 0.05, 0.2, 0.5 };
+        const float threshs[] = { -60.0f, -40.0f, -30.0f };
+        for (float th : threshs)
+        for (double dr : drifts) {
+            const chain_result_t r = run_chain(audio, sr, 2048, 4,
+                                               th, 16, dr);
+            long modes = 0, other = 0;
+            for (double f : r.fitted_freqs) {
+                bool hit = false;
+                for (double tf : tom.freqs)
+                    if (std::fabs(f - tf) / tf < 0.02)
+                        hit = true;
+                if (hit)
+                    ++modes;
+                else
+                    ++other;
+            }
+            if (::getenv("DRUM_DEBUG")) {
+                std::printf("   fitted at drift %.2f:", dr);
+                for (double f : r.fitted_freqs)
+                    std::printf(" %.1f", f);
+                std::printf("\n");
+            }
+            std::printf("  thr %.0f drift %.2f: %2ld fitted (%2ld"
+                        " true modes, %2ld other), selected %s\n",
+                        th, dr, r.fitted, modes, other,
+                        r.selected < 0
+                            ? "(refused)"
+                            : mlmat::modal::family_name(
+                                  r.ranking[static_cast<size_t>(r.selected)].family));
+            if (th == -30.0f && dr == 0.5) {
+                check(r.selected >= 0
+                          && r.ranking[static_cast<size_t>(r.selected)]
+                                 .family == match_family::circular,
+                      "drift 0.5 thr -30: the guards hold -- circular"
+                      " wins its own drum at the new default");
+                check(other == 0,
+                      "drift 0.5 thr -30: no noise slots pass when the"
+                      " threshold sits above the noise floor");
+            }
+        }
     }
 
     if (g_failures == 0)

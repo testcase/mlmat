@@ -115,9 +115,9 @@ public:
         range {1, 1024}
     };
 
-    attribute<double> threshold { this, "threshold", -60.0,
+    attribute<double> threshold { this, "threshold", -30.0,
         description {
-            "Minimum peak magnitude in dB: candidate bins below this are ignored, in both modes. Detection always gates on the raw analysis magnitudes regardless of <at>output</at>. The scale is the raw STFT magnitude (a full-scale sinusoid reads about fftsize over 4), so the -60 default sits far below most recordings' noise floors -- raise it to just under your material's quietest true partial, or the noise peaks flood the tracker's slots."
+            "Minimum peak magnitude in dB: candidate bins below this are ignored, in both modes. Detection always gates on the raw analysis magnitudes regardless of <at>output</at>. The scale is the raw STFT magnitude (a full-scale sinusoid reads about fftsize over 4). The -30 default sits above a clean recording's noise floor -- lower it toward your material's quietest true partial if partials go missing, or raise it if noise peaks still flood the tracker's slots: with the tracker full of noise, the downstream gates (modal_fit's frequency stability, its evidence bar) are the only defense left, and they can be beaten."
         },
         range {-120.0, 0.0}
     };

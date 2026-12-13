@@ -167,9 +167,9 @@ public:
         },
         range {6.0, 200.0}
     };
-    attribute<number> max_freq_drift { this, "max_freq_drift", 0.05,
+    attribute<number> max_freq_drift { this, "max_freq_drift", 0.5,
         description {
-            "The frequency stability gate: the standard deviation over the fit region divided by the median frequency. Beating pairs (two unresolved close modes amplitude-modulating as one track) and smeared noise peaks wander and fail the gate."
+            "The frequency stability gate: the standard deviation over the fit region divided by the median frequency. The 0.5 default is loose enough to admit beating pairs -- two unresolved close modes amplitude-modulating as one track, which enters the fit as one partial at roughly the pair's amplitude-weighted mean frequency -- while wildly wandering noise peaks still fail. The real noise filter is spectral_peaks' threshold: set it above your recording's noise floor, or noise peaks enter the tracker and this gate is their last defense."
         },
         range {0.0, 10.0}
     };
