@@ -173,6 +173,10 @@ public:
     std::vector<double> m_last_pick_y { -1.0, -1.0 };
     std::vector<double> m_last_pick_w { -1.0, -1.0 };
     std::vector<double> m_pick_out { 0.0, 0.0 };
+    // the per-pickup OUTPUT TRIM (the inputs' gain sibling):
+    // main-thread doubles read at the output write. pre-sized for
+    // the alias pair like the rest, the constructor extends it
+    std::vector<double> m_pick_user { 1.0, 1.0 };
 
     // --- the contact-object slots (16, addressed by index through
     // the ex message; slot 1 is the ex1* attribute family). all
@@ -422,6 +426,21 @@ public:
             m.speed = 0.05;     // m/s
             m.pressure = 0.0;   // lifted -- silent until pressed
             break;
+        case excite_type::bounce:
+            // the ring-rider's seat: hard with light loss (the
+            // modal-bounce patch's working recipe in drive units).
+            // the idle rattle is quiet BY PHYSICS (see the gravity
+            // constant's note) -- never chase it with gravity
+            m.stiff = 5.0e7;    // user 50: a hard seat
+            m.damp = 0.05;
+            m.pos_x = 0.95;     // the bridge: the jawari home (the
+                                // old patch's convention -- where the
+                                // string's swing is SMALL the coin's
+                                // own hop dynamics dominate; at an
+                                // antinode against a full strike it
+                                // rides as a passenger, -8% vs the
+                                // free ring, measured)
+            break;
         case excite_type::reed:
             m.stiff = 8.0;      // kPa closing pressure (soft cane)
             m.mass = 1.0e-6;    // kg: the 0.001 g floor reads STATIC
@@ -438,6 +457,11 @@ public:
             m.dist = 0.05;      // drive thousandths: a rattle gap at 5%
                                 // of full swing (the mm reading is gone
                                 // -- see mlmat_modal_drive.hpp)
+            m.stiff = 5.0e7;    // user 50: a hard barrier (the patch's)
+            m.damp = 10.0;      // buzzing but lossy -- a lossless barrier
+                                // rings against the structure (the
+                                // one-sided pump, +24 dB on the bar in
+                                // the interaction round)
             break;
         case excite_type::jet:
             m.speed = 8.0;      // m/s (the flute's)
@@ -639,6 +663,7 @@ public:
             m_last_pick_y.resize(m_n_pickups, -1.0);
             m_last_pick_w.resize(m_n_pickups, -1.0);
             m_pick_out.resize(m_n_pickups, 0.0);
+            m_pick_user.resize(m_n_pickups, 1.0);
         }
 
         for (auto& f : m_ex_fire_flag)
@@ -807,7 +832,7 @@ public:
     // out with the @exciters redesign's second pass; the mirrors
     // ARE the state)
     message<> pickup_msg { this, "pickup",
-        "Configures a pickup output by index: pickup index pos x y sets its position (one value sets x and keeps y, two set both), pickup index width w its window (0 is a point). The pickup count is the first instantiation argument.",
+        "Configures a pickup output by index. pickup index pos x y sets its position (one value sets x and keeps y, two set both); pickup index width w its window (0 is a point); pickup index gain g its output trim (1 is unity -- balance a hot pickup against a quiet one). The pickup count is the first instantiation argument.",
         MIN_FUNCTION {
             if (args.size() < 2)
                 return {};
@@ -827,6 +852,14 @@ public:
             } else if (what == symbol("width")) {
                 if (args.size() > 2)
                     m_pick_w[idx] = std::max(0.0, std::min(1.0, static_cast<double>(args[2])));
+            } else if (what == symbol("gain")) {
+                // the per-pickup output trim: the inputs' gain
+                // sibling. main-thread double, read at the output
+                // write (the same benign-race pattern as the
+                // position mirrors)
+                if (args.size() > 2)
+                    m_pick_user[idx] = std::max(0.0,
+                        std::min(100.0, static_cast<double>(args[2])));
             }
             return {};
         }
@@ -1047,6 +1080,8 @@ public:
                                   atom("pos"), atom(m_pick_x[p]), atom(m_pick_y[p]) });
                 m_dumpout->send({ atom("state"), atom("pickup"), atom(idx),
                                   atom("width"), atom(m_pick_w[p]) });
+                m_dumpout->send({ atom("state"), atom("pickup"), atom(idx),
+                                  atom("gain"), atom(m_pick_user[p]) });
             }
             // the signal inputs (same: the count is the second
             // instantiation argument)
@@ -1281,7 +1316,9 @@ public:
                               vals[0] };
                     try_call(sect.second, a);
                 }
-                if (sect.second[0] == 'i' && get_atoms(slot, "gain", vals)) {
+                // both take a gain: the inputs' drive trim and the
+                // pickups' output trim
+                if (get_atoms(slot, "gain", vals)) {
                     atoms a { atom(std::atof(keys[k]->s_name)), atom("gain"),
                               vals[0] };
                     try_call(sect.second, a);
@@ -1320,7 +1357,7 @@ public:
     // outlet connects straight in); the "dict <name>" form is the
     // same lookup by registered name for message-box convenience
     message<> dictionary_msg { this, "dictionary",
-        "Sets the complete state from a dictionary (feed it a dict object's outlet, or route from a registered dictionary with the dict message). The dictionary must carry the exciters list (dumpdict always emits it) and it must match this object's exciters exactly -- a different list, or no list, refuses the whole dictionary and nothing is configured. Sections are optional: ex (authoritative over the parameters -- every slot resets to its type's defaults, then the entries apply: pos, width, mass, stiff, damp, stroke, dist, speed, pressure, active), pickups and inputs (by index: pos x y, width w; inputs also gain g), and globals (the attribute names: touchpos, touchdepth, touchwidth, masspos, mass, masswidth, transpose, gain, strikepos, pluckpos). Every entry routes through the same clamps and unit conversions as the ex/pickup/input messages.",
+        "Sets the complete state from a dictionary (feed it a dict object's outlet, or route from a registered dictionary with the dict message). The dictionary must carry the exciters list (dumpdict always emits it) and it must match this object's exciters exactly -- a different list, or no list, refuses the whole dictionary and nothing is configured. Sections are optional: ex (authoritative over the parameters -- every slot resets to its type's defaults, then the entries apply: pos, width, mass, stiff, damp, stroke, dist, speed, pressure, active), pickups and inputs (by index: pos x y, width w, gain g), and globals (the attribute names: touchpos, touchdepth, touchwidth, masspos, mass, masswidth, transpose, gain, strikepos, pluckpos). Every entry routes through the same clamps and unit conversions as the ex/pickup/input messages.",
         MIN_FUNCTION {
             if (args.empty())
                 return {};
@@ -1449,6 +1486,7 @@ public:
                 max::t_dictionary* sd = max::dictionary_new();
                 append(sd, "pos", { atom(m_pick_x[p]), atom(m_pick_y[p]) });
                 append(sd, "width", { atom(m_pick_w[p]) });
+                append(sd, "gain", { atom(m_pick_user[p]) });
                 char key[8];
                 std::snprintf(key, sizeof(key), "%zu", p + 1);
                 append_sub(pkd, key, sd);
@@ -1702,7 +1740,19 @@ public:
                                     = drive_pressure(m.pressure, dv);
                                 m_ex_params[s].gravity = drive_gravity(dv);
                                 m_ex_params[s].slip_speed = drive_slip(dv);
-                                m_ex_params[s].eff_mass = dv.m_eff;
+                                // the RESOLUTION-CAP effective mass: the
+                                // per-sample interaction mass the contact
+                                // sees, which is the bank's true effective
+                                // mass DIVIDED by the force gain (the
+                                // injection multiplies the force, so the
+                                // structure feels fgain times lighter to
+                                // the contact). dv.m_eff (the resonant
+                                // mass) stays the parameter-reference --
+                                // using it here let the tube's huge fgain
+                                // void the caps and the barriers run away
+                                // to 7.6e7 (the interaction round, first
+                                // harness run)
+                                m_ex_params[s].eff_mass = eff / dv.fgain;
                                 m_ex_params[s].d_scale = 1.0;   // unused by contacts
                             } else {
                                 // a node of every mode: the slot can
@@ -1869,12 +1919,18 @@ public:
                                         / std::max(sg_star, 1.0e-12);
                                     c_out = std::max(c_out, cp);
                                 }
-                                // the saturation scale, per type
+                                // the saturation scale, per type (one
+                                // empirical constant each -- see
+                                // wind_constants_t)
                                 double sat = 0.0;
                                 if (m.type == static_cast<int>(excite_type::reed))
                                     sat = wind_constants_t::sat * stiff_kpa;
+                                else if (m.type
+                                    == static_cast<int>(excite_type::lips))
+                                    sat = wind_constants_t::lips_sat
+                                        * std::max(m.pressure, 0.1);
                                 else
-                                    sat = wind_constants_t::sat
+                                    sat = wind_constants_t::jet_sat
                                         * std::max(m.pressure, 0.1);
                                 if (sat > 0.0 && c_out > 1.0e-4) {
                                     const double d_loop = m_ex_params[s].d_scale;
@@ -2011,7 +2067,8 @@ public:
                         m_pick_out[p] += m_pick_gain_ptr[p][k] * y;
                 }
                 for (long p = 0; p < nch; ++p)
-                    output.samples(p)[i] = static_cast<sample>(m_pick_out[p] * gain);
+                    output.samples(p)[i] = static_cast<sample>(
+                        m_pick_out[p] * gain * m_pick_user[p]);
             }
         }
     }
@@ -2225,7 +2282,15 @@ private:
             // roughly full-scale regardless of the mode count (a
             // dense 40-mode membrane otherwise clips hard). pluck /
             // strike MESSAGES are unaffected: their amp is a direct
-            // per-mode initial amplitude.
+            // per-mode initial amplitude. NOTE the input path is
+            // click-normalized by deliberate choice: continuous
+            // audio reads ~Q hotter at the resonances (the user
+            // trims on the patch side -- a resonance-equalized b0
+            // was tried twice and REVERTED both times: pinning the
+            // sine-at-resonance case starves program material by
+            // ~25 dB, and the per-mode equalization flattens the
+            // structure's natural resonant hierarchy -- the whole
+            // point of playing audio through the model)
             m_b0[k] = std::sin(omegad * T) / std::sqrt(double(n));
             // the PHYSICAL force input gain for the contact objects:
             // a static Newton force at the contact must settle each

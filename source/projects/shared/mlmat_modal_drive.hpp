@@ -103,11 +103,21 @@ struct drive_constants_t {
     // structure; more chokes the slip)
     static constexpr double force = 0.0735;
 
-    // gravity: the engine's g as c_g * omega_ref^2 (drive units /
-    // s^2) -- a bounce drops one drive unit in ~1/c_g periods; the
-    // rattle's rhythm stays structure-relative (a stiff small
-    // structure rattles faster, physically right)
-    static constexpr double gravity = 0.006;
+    // gravity (bounce / gravstrike): the engine's g as c_g * omega_ref^2
+    // (drive units / s^2). c_g ~ 0.008 IS THE PHYSICAL VALUE -- real
+    // 9.81 m/s^2 expressed in drive units (the drive length unit is
+    // the full-swing amplitude ~ 1e-3 m, so g_units ~ 9.81/1e-3 ~
+    // 1e4 = c_g*omega^2). the idle resting rattle is quiet BECAUSE
+    // physics says so (a ball on a string is nearly silent); the
+    // bounce's loudness is the RING throwing the ball (strike into
+    // it), never gravity. an earlier sweep to 1.5 (~170x physical)
+    // made the idle audible but bloated the resting weight's STATIC
+    // SAG into a visible DC offset (the bank is static-exact: the
+    // modes hold the load's displacement -- physical, but only at
+    // the physical scale) and turned the bounce into a machine-gun
+    // stutter pressed into its seat (found in Max: "constant DC
+    // offset... not the kind of bounce I was hearing before")
+    static constexpr double gravity = 0.008;
 
     // the bow's stick-sharpness (the friction curve's slip speed) as
     // c_slip * vscale: the stick zone stays the same fraction of the
@@ -126,11 +136,18 @@ struct wind_constants_t {
     // the strike-equivalent sustained peak at the loudest pickup
     // (the strike reference reads ~0.7 across structures)
     static constexpr double level = 0.7;
-    // the oscillation saturates when the read swings to this
-    // fraction of the type's saturation scale (the reed's closing
-    // pressure, the lips' mouth pressure, the jet's drive) --
-    // empirical, pinned by the harness (the tube's reed row)
-    static constexpr double sat = 0.5;
+    // the oscillation's read (dp) swing is the TYPE's own physical
+    // scale (the reed's closing pressure, the lips' aperture, the
+    // jet's soft tanh knee -- it swings several times the drive
+    // scale before saturating) and does NOT depend on this constant;
+    // d_scale = sat * scale * C_out / level therefore trades the
+    // sustained OUTPUT as 1/sat (found empirically: halving sat
+    // DOUBLED the jet). one constant per type, pinned by the harness
+    // against the real banks: the reed's tube case, the lips' and
+    // jet's open tube
+    static constexpr double sat = 0.5;        // the reed
+    static constexpr double lips_sat = 0.23;  // the lips (0.32x strike at 0.5)
+    static constexpr double jet_sat = 6.0;    // the jet (12x strike at 0.5)
 };
 
 // the per-slot drive view, computed from the bank at the contact

@@ -91,6 +91,17 @@ struct bank_t {
         return s;
     }
 
+    // the bank's TRUE effective mass at the contact (the
+    // resolution-cap input is this divided by the drive force gain)
+    double eff_real() const
+    {
+        double inv = 0.0;
+        for (size_t k = 0; k < n; ++k)
+            if (mass[k] > 0.0)
+                inv += sg_c[k] * sg_c[k] / mass[k];
+        return inv > 0.0 ? 1.0 / inv : 1.0;
+    }
+
     void inject(double f)
     {
         for (size_t k = 0; k < n; ++k) {
@@ -369,6 +380,25 @@ static bool make_membrane(case_t& c)
     return true;
 }
 
+// the exctest's tube, UNSEALED (the open pipe -- the lips' and jet's
+// home instrument: the open ends are pressure NODES, the middle the
+// antinode)
+static bool make_open_tube(case_t& c)
+{
+    mlmat::modal::tube_params_t p;
+    p.nodes = 32;
+    p.length = 0.6;
+    p.radius = 0.008;
+    p.sealed = 0;
+    arma::mat K, M;
+    mlmat::modal::build_tube(p, K, M);
+    if (!mlmat::modal::solve_modal(K, M, 12, 1.0 / 100.0, 0.0, 1.0 / 100.0,
+                                   c.sol).empty())
+        return false;
+    grid_from_sol(c.grid, c.sol, 32, 0, 1);
+    return true;
+}
+
 int main()
 {
     case_t cases[5];
@@ -413,7 +443,7 @@ int main()
             p.stiff = mlmat::modal::drive_stiff(50.0, dv);
             p.damp = mlmat::modal::drive_damp(0.0, dv);
             p.stroke = 3.0e-3;
-            p.eff_mass = dv.m_eff;
+            p.eff_mass = b.eff_real() / dv.fgain;   // the cap mass: the true eff through the force gain
             mlmat::modal::excite_state_t st;
             mlmat::modal::excite_fire(p, st, 1.0 * dv.vscale);
             hammer_lvl[c] = run_contact(b, dv.fgain, p, st, 1.0, false);
@@ -430,7 +460,7 @@ int main()
             p.speed = mlmat::modal::drive_speed(0.05, dv);
             p.pressure = mlmat::modal::drive_pressure(0.3, dv);
             p.slip_speed = mlmat::modal::drive_slip(dv);
-            p.eff_mass = dv.m_eff;
+            p.eff_mass = b.eff_real() / dv.fgain;   // the cap mass: the true eff through the force gain
             mlmat::modal::excite_state_t st;
             bow_lvl[c] = run_contact(b, dv.fgain, p, st, 6.0, true);   // the near-lossless string's Helmholtz builds slowly
         }
@@ -473,6 +503,188 @@ int main()
         std::printf("%-10s %10.4f %10.4f %10.4f %10.4f %10.4f %10.4f\n", names[c],
                     strike_lvl[c], hammer_lvl[c], bow_lvl[c], reed_old[c],
                     reed_pin[c], reed030[c]);
+    }
+
+    // =================================================================
+    // the INTERACTION exciters (bounce, gravstrike, disturb, disturb2)
+    // -- never measured in Max under the drive units. all measured
+    // against the SAME strike reference at the same contact/pickup
+    // positions as the hammer row
+    // =================================================================
+    std::printf("%-10s %10s %10s %10s %10s %10s %10s\n", "structure", "strike",
+                "idle", "freeRing", "bounce", "gravstrk", "disturb2");
+    double strike2[5], bounce_lvl[5], bounce_idle[5], free_ring[5], grav_lvl[5],
+        dist2_lvl[5], dist1_lvl[5];
+    for (int c = 0; c < 5; ++c) {
+        case_t& cs = cases[c];
+        const double cx = hammer_pos[c][0], cy = hammer_pos[c][1];
+        const double px = pick_pos[c][0], py = pick_pos[c][1];
+
+        // the strike reference (same as the main table, kept local)
+        {
+            bank_t b;
+            b.build(cs.sol, cs.grid, cx, cy, px, py);
+            strike2[c] = strike_reference(b);
+        }
+
+        // bounce: the JAWARI (the old modal-bounce patch's recipe):
+        // the coin at the BRIDGE (pos 0.95, where the string's swing
+        // is small -- the coin's own hop dynamics dominate), fed a
+        // LIGHT ring (the old patch's pluck 0.003 x its then-gain
+        // 200 = today's normalized ~0.6). the IDLE rattle is quiet
+        // BY PHYSICS; the engaged metric is the divergence from the
+        // free ring. (at an antinode against a full strike the coin
+        // rides as a passenger, -8% -- that is the WRONG test, the
+        // lesson of the Max round)
+        {
+            bank_t b;
+            const double rx = 0.95;   // the bridge
+            b.build(cs.sol, cs.grid, rx, 0.5, px, py);
+            const mlmat::modal::drive_view_t dv = view_of(b);
+            mlmat::modal::excite_params_t p;
+            p.type = mlmat::modal::excite_type::bounce;
+            p.mass = mlmat::modal::drive_mass(2.0, dv);   // the old coin
+            p.stiff = mlmat::modal::drive_stiff(1000.0, dv);
+            p.damp = mlmat::modal::drive_damp(0.05, dv);
+            p.eff_mass = b.eff_real() / dv.fgain;
+            p.gravity = mlmat::modal::drive_gravity(dv);
+            mlmat::modal::excite_state_t st;
+            bounce_idle[c] = run_contact(b, dv.fgain, p, st, 3.0, true);
+
+            // the light ring's ICs (the normalized ~0.6 pluck) at the
+            // coin's driving position: free vs ridden
+            double cmax = 0.0;
+            for (size_t k = 0; k < b.n; ++k)
+                cmax += std::abs(b.sg_p[k] * b.sg_c[k]);
+            const double amp = 0.6 * (cmax > 1.0e-10 ? 1.0 / cmax : 1.0);
+            for (size_t k = 0; k < b.n; ++k) {
+                b.y1[k] = 0.0;
+                b.y2[k] = -amp * b.sg_c[k] * std::sin(b.omega[k] * kT);
+            }
+            double free_peak = 0.0;
+            const long rns = long(1.5 / kT);
+            for (long i = 0; i < rns; ++i) {
+                b.free_run(1);
+                free_peak = std::max(free_peak, std::abs(b.pickup()));
+            }
+            mlmat::modal::excite_state_t st2;
+            for (size_t k = 0; k < b.n; ++k) {
+                b.y1[k] = 0.0;
+                b.y2[k] = -amp * b.sg_c[k] * std::sin(b.omega[k] * kT);
+            }
+            double ridden_peak = 0.0;
+            for (long i = 0; i < rns; ++i) {
+                double d = 0.0, v = 0.0;
+                for (size_t k = 0; k < b.n; ++k) {
+                    d += b.sg_c[k] * b.y1[k];
+                    v += b.sg_c[k] * (b.y1[k] - b.y2[k]) / kT;
+                }
+                const double f = mlmat::modal::excite_step(p, st2, d, v, kT)
+                    * dv.fgain;
+                b.inject(f);
+                ridden_peak = std::max(ridden_peak, std::abs(b.pickup()));
+            }
+            bounce_lvl[c] = ridden_peak;
+            free_ring[c] = free_peak;
+        }
+
+        // gravstrike: trigger 1 like the hammer, then it falls back
+        // and re-strikes -- the peak over the first second
+        {
+            bank_t b;
+            b.build(cs.sol, cs.grid, cx, cy, px, py);
+            const mlmat::modal::drive_view_t dv = view_of(b);
+            mlmat::modal::excite_params_t p;
+            p.type = mlmat::modal::excite_type::gravstrike;
+            p.mass = mlmat::modal::drive_mass(5.0, dv);
+            p.stiff = mlmat::modal::drive_stiff(50.0, dv);
+            p.damp = mlmat::modal::drive_damp(0.0, dv);
+            p.stroke = 3.0e-3;
+            p.eff_mass = b.eff_real() / dv.fgain;   // the cap mass: the true eff through the force gain
+            p.gravity = mlmat::modal::drive_gravity(dv);
+            mlmat::modal::excite_state_t st;
+            mlmat::modal::excite_fire(p, st, 1.0 * dv.vscale);
+            grav_lvl[c] = run_contact(b, dv.fgain, p, st, 2.0, false);
+        }
+
+        // disturb2 (both-sided barriers) and disturb (one-sided) at
+        // the birth default dist (50 thousandths = 5% of swing):
+        // silent at rest, engaged by a strike -- set the strike
+        // reference's initial conditions, then the barriers buzz the
+        // ring. the peak over the ring: engaged (differs from the
+        // free ring) and bounded (no runaway, the ring not killed)
+        {
+            for (int variant = 0; variant < 2; ++variant) {
+                bank_t b;
+                b.build(cs.sol, cs.grid, cx, cy, px, py);
+                const mlmat::modal::drive_view_t dv = view_of(b);
+                // energize with the strike reference's initial
+                // conditions (modal~'s apply_event, type 2)
+                double cmax = 0.0;
+                for (size_t k = 0; k < b.n; ++k)
+                    cmax += std::abs(b.sg_p[k] * b.sg_c[k]);
+                const double amp = cmax > 1.0e-10 ? 1.0 / cmax : 1.0;
+                for (size_t k = 0; k < b.n; ++k) {
+                    b.y1[k] = 0.0;
+                    b.y2[k] = -amp * b.sg_c[k] * std::sin(b.omega[k] * kT);
+                }
+                mlmat::modal::excite_params_t p;
+                p.type = variant == 0
+                    ? mlmat::modal::excite_type::disturb2
+                    : mlmat::modal::excite_type::disturb;
+                p.stiff = mlmat::modal::drive_stiff(5.0, dv);    // the birth default (firm felt)
+                p.damp = mlmat::modal::drive_damp(10.0, dv);
+                p.distance = 50.0e-3;   // the birth default, 5% of swing
+                p.eff_mass = b.eff_real() / dv.fgain;   // the cap mass: the true eff through the force gain
+                mlmat::modal::excite_state_t st;
+                double peak = 0.0;
+                const long ns = long(1.5 / kT);
+                for (long i = 0; i < ns; ++i) {
+                    double d = 0.0, v = 0.0;
+                    for (size_t k = 0; k < b.n; ++k) {
+                        d += b.sg_c[k] * b.y1[k];
+                        v += b.sg_c[k] * (b.y1[k] - b.y2[k]) / kT;
+                    }
+                    const double f = mlmat::modal::excite_step(p, st, d, v, kT)
+                        * dv.fgain;
+                    b.inject(f);
+                    peak = std::max(peak, std::abs(b.pickup()));
+                }
+                if (variant == 0)
+                    dist2_lvl[c] = peak;
+                else
+                    dist1_lvl[c] = peak;
+            }
+        }
+        std::printf("%-10s %10.4f %10.4f %10.4f %10.4f %10.4f %10.4f\n",
+                    names[c], strike2[c], bounce_idle[c], free_ring[c],
+                    bounce_lvl[c], grav_lvl[c], dist2_lvl[c]);
+    }
+
+    // the interaction exciters' bands. gravstrike inherits the
+    // hammer's calibration (the same trigger momentum + gravity's
+    // fall-back); bounce's idle rattle is quiet BY PHYSICS (the
+    // gravity constant is the physical value -- the resting weight's
+    // static sag must stay inaudible) and its LOUDNESS is the
+    // ring-rider: the ridden ring must differ from the free ring
+    // (engaged) and stay bounded; the barriers are REACTIVE --
+    // engaged and bounded, with the one-sided barrier's sympathetic
+    // ring (a cap-limited hard barrier at a mode antinode, the bar
+    // at pos 0.3: 21x, decaying not pumping) allowed by the wide
+    // bound
+    for (int c = 0; c < 5; ++c) {
+        check(grav_lvl[c] > 0.125 * strike2[c] && grav_lvl[c] < 4.0 * strike2[c],
+              "gravstrike in the strike ballpark");
+        check(bounce_idle[c] < 0.02 * strike2[c],
+              "bounce idle stays modest (the physical resting rattle)");
+        check(std::abs(bounce_lvl[c] - free_ring[c]) > 0.05 * free_ring[c],
+              "bounce rides the ring (engaged)");
+        check(bounce_lvl[c] > 0.25 * strike2[c] && bounce_lvl[c] < 4.0 * strike2[c],
+              "bounce ring-rider engaged and bounded");
+        check(dist2_lvl[c] > 0.05 * strike2[c] && dist2_lvl[c] < 25.0 * strike2[c],
+              "disturb2 engaged and bounded");
+        check(dist1_lvl[c] > 0.05 * strike2[c] && dist1_lvl[c] < 25.0 * strike2[c],
+              "disturb1 engaged and bounded");
     }
 
     // the strike reference must be O(1) everywhere (the coupling-sum
@@ -528,6 +740,95 @@ int main()
         check(reed030[c] > 0.125 * strike_lvl[c] && reed030[c] < 4.0 * strike_lvl[c],
               "speaking reed at its coupled position lands in the strike ballpark");
     }
+
+    // =================================================================
+    // the LIPS and the JET on the open tube (their home instrument) --
+    // the wind pin applied to the non-reed pair, against the open
+    // tube's own strike reference
+    // =================================================================
+    {
+        case_t ot;
+        if (!make_open_tube(ot)) {
+            std::printf("FAIL: open tube solve failed\n");
+            return 1;
+        }
+        bank_t b;
+        b.build(ot.sol, ot.grid, 0.5, 0.5, 0.5, 0.5);
+        const double strike_open = strike_reference(b);
+
+        // modal~'s wind calibration for the non-reed types, replicated
+        // (the fixed engine-convention flow gain: d_scale from
+        // 2*L*sqrt(8)/gpeak; the pin: sat = wind_sat * pressure)
+        double gpeak = 0.0;
+        for (size_t k = 0; k < b.n; ++k)
+            if (b.sigma[k] > 0.0 && b.mass[k] > 0.0)
+                gpeak = std::max(gpeak, 1.0 / (2.0 * b.sigma[k] * b.mass[k]));
+        const double d_loop = 2.0 * 5.0 * std::sqrt(8.0) / gpeak;
+
+        auto pin_view = [&](size_t& kstar, double& c_out) {
+            double best = 0.0;
+            kstar = 0;
+            for (size_t k = 0; k < b.n; ++k) {
+                if (b.sigma[k] <= 0.0 || b.mass[k] <= 0.0) continue;
+                const double loop = b.sg_c[k] * b.sg_c[k]
+                    / (2.0 * b.sigma[k] * b.mass[k]);
+                if (loop > best) { best = loop; kstar = k; }
+            }
+            c_out = std::abs(b.sg_p[kstar]) / std::max(std::abs(b.sg_c[kstar]),
+                                                       1.0e-12);
+        };
+
+        // the LIPS (birth defaults: stiff 480 Hz, mass 0.1 g, damp
+        // 0.03, mouth pressure 2 kPa)
+        double lips_lvl = 0.0;
+        {
+            size_t kstar; double c_out;
+            pin_view(kstar, c_out);
+            const double sat = mlmat::modal::wind_constants_t::lips_sat * 2.0;
+            const double d_pin = sat * c_out / mlmat::modal::wind_constants_t::level;
+            mlmat::modal::excite_params_t p;
+            p.type = mlmat::modal::excite_type::lips;
+            p.stiff = 480.0;    // Hz (the lip resonance)
+            p.mass = 1.0e-4;    // 0.1 g
+            p.damp = 0.03;      // ratio
+            p.pressure = 2.0;   // kPa mouth
+            p.d_scale = d_pin;
+            mlmat::modal::excite_state_t st;
+            lips_lvl = run_contact(b, d_loop / d_pin, p, st, 6.0, true);
+        }
+
+        // the JET (birth defaults: speed 8 m/s physical, dist 10 mm,
+        // drive 1)
+        double jet_lvl = 0.0;
+        {
+            size_t kstar; double c_out;
+            pin_view(kstar, c_out);
+            const double sat = mlmat::modal::wind_constants_t::jet_sat * 1.0;
+            const double d_pin = sat * c_out / mlmat::modal::wind_constants_t::level;
+            mlmat::modal::excite_params_t p;
+            p.type = mlmat::modal::excite_type::jet;
+            p.speed = 8.0;      // m/s (physical)
+            p.distance = 0.01;   // 10 mm embouchure
+            p.pressure = 1.0;   // drive
+            p.d_scale = d_pin;
+            mlmat::modal::excite_state_t st;
+            jet_lvl = run_contact(b, d_loop / d_pin, p, st, 6.0, true);
+        }
+
+        std::printf("open tube  %10.4f %10.4f %10.4f   (strike / lips / jet)\n",
+                    strike_open, lips_lvl, jet_lvl);
+        check(lips_lvl > 0.125 * strike_open && lips_lvl < 4.0 * strike_open,
+              "lips pinned into the strike ballpark");
+        check(jet_lvl > 0.125 * strike_open && jet_lvl < 4.0 * strike_open,
+              "jet pinned into the strike ballpark");
+    }
+
+    // (the signal-input path stays click-normalized BY DELIBERATE
+    // CHOICE -- the resonance-equalized b0 was tried and reverted
+    // at the user's direction: it starved program material ~25 dB
+    // and flattened the structure's natural resonant hierarchy,
+    // which is the whole point of playing audio through the model.
+    // The user trims on the patch side. No input-path row here.)
 
     std::printf("%s (%d checks, %d failures)\n",
                 g_failures == 0 ? "ALL PASS" : "FAILURES", g_checks, g_failures);
