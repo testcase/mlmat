@@ -24,7 +24,7 @@ void max_mlmat_jit_matrix(max_jit_wrapper *x, t_symbol *s, short argc,t_atom *ar
 
 class mlmat_mlp_regressor : public mlmat_object_writable<mlmat_mlp_regressor, FFN<MeanSquaredError, RandomInitialization>> {
 public:
-    MIN_DESCRIPTION     {"Multi layer perceptron. This mlp can be used as a regressor."};
+    MIN_DESCRIPTION     {"Multi-layer perceptron. A feed-forward neural network usable as a regressor."};
     MIN_TAGS            {"ML"};
     MIN_AUTHOR          {"Todd Ingalls"};
     MIN_RELATED          {"mlmat.linear_regression"};
@@ -51,7 +51,7 @@ public:
     };
     
     attribute<double> step_size { this, "step_size", 0.01,
-        description { "Step size for parallel SGD optimizer." }
+        description { "Step size for the sgd and adam optimizers." }
     };
     
     attribute<double> batch_size { this, "batch_size", 50,

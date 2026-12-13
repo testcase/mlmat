@@ -68,14 +68,14 @@ public:
     
     attribute<min::symbol> tree_type { this, "tree_type", "kd",
         description {
-            "Type of tree to use"
+            "The search tree type: kd, ball, cover, r or r-star (accuracy and speed trade-offs)."
         },
         range {"kd", "vp", "rp", "max-rp", "ub", "cover", "r", "r-star", "x", "ball", "hilbert-r", "r-plus", "r-plus-plus", "spill", "oct"}
     };
     
     attribute<min::symbol> algorithm { this, "algorithm", "dual_tree",
         description {
-            "Type of neighbor search"
+            "The neighbor search strategy: naive is brute-force, single_tree and dual_tree trade speed for accuracy, greedy_single_tree is fastest."
         },
         range {"naive", "single_tree", "dual_tree", "greedy"}
     };
@@ -95,7 +95,7 @@ public:
     
     attribute<double> percentage { this, "percentage", 1.0,
         description {
-            "Resultant neighbors will be at least (p*100) % of the distance as the true furthest neighbor Range 0 to 1."
+            "Returned neighbors are guaranteed to be at least this fraction of the true furthest distance, 0 to 1. This bound is combined with @epsilon into a single error budget."
         },
         range {0., 1.}
     };
@@ -108,7 +108,7 @@ public:
     
     attribute<int> seed { this, "seed", 0,
         description {
-            "Random seed if random basis being used. 0 indicates no seed."
+            "Random seed for tree building and the @random_basis option. When 0, the seed is taken from the clock."
         }
     };
     

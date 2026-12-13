@@ -26,7 +26,7 @@ public:
 
 
     attribute<int> max_iterations { this, "max_iterations", 1000,
-        description {"Maximum number of iterations before k-means terminates."}
+        description {"Maximum number of mean-shift iterations before terminating (or until convergence when @force_convergence is set)."}
     };
     
     attribute<double> radius { this, "radius", 0.0,
@@ -35,7 +35,7 @@ public:
     
     attribute<bool> force_convergence {this, "force_convergence", false,
         description {
-            "If specified, the mean shift algorithm will continue running regardless of max_iterations until the clusters converge."
+            "When set, continue past @max_iterations until the clusters converge (this may take much longer)."
         }
     };
 

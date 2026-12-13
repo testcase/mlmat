@@ -25,7 +25,7 @@ void max_jit_mlmat_mproc(max_jit_wrapper *x, void *mop);
 class mlmat_hmm : public mlmat_object_writable<mlmat_hmm, HMMModel>
 {
 public:
-    MIN_DESCRIPTION	{"Hidden Markov Model. An implementation Hidden Markov Model (HMM). The model can be based on one of four basic types set by <at>hmm_type</at>."};
+    MIN_DESCRIPTION	{"Hidden Markov Model. An implementation of a Hidden Markov Model (HMM). The model can be based on one of four basic types set by <at>hmm_type</at>."};
     MIN_TAGS		{"ML"};
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.gmm"};
@@ -42,19 +42,19 @@ public:
     
     attribute<int> states { this, "states", 10,
         description {
-            "Number of hidden states in HMM"
+            "Number of hidden states in the HMM."
         }
     };
     
     attribute<int> gaussians { this, "gaussians", 10,
         description {
-            "Number of gaussians in each GMM (necessary when type is 'gmm'."
+            "Number of Gaussians in each GMM emission (required when @hmm_type is gmm or diag_gmm)."
         }
     };
     
     attribute<int> seed { this, "seed", 0,
         description {
-            "Random seed. 0 indicates no seed."
+            "Random seed for training and generation. When 0, the seed is taken from the clock."
         }
     };
     
@@ -66,7 +66,7 @@ public:
     
     attribute<c74::min::symbol> hmm_type { this, "hmm_type", "gaussian",
         description {
-            "Type of HMM"
+            "The emission distribution type: discrete, gaussian, or a GMM variant."
         },
         range {"discrete", "gaussian", "diag_gmm", "gmm"}
     };
@@ -78,7 +78,7 @@ public:
     };
     
     // respond to the bang message to do something
-    message<> clear { this, "clear", "clear previous training input.",
+    message<> clear { this, "clear", "Clear accumulated training sequences, labels, and the trained model.",
         MIN_FUNCTION {
             m_observations.clear();
             m_labels.clear();

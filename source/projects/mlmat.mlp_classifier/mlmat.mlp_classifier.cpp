@@ -21,10 +21,10 @@ void max_mlmat_jit_matrix(max_jit_wrapper *x, t_symbol *s, short argc,t_atom *ar
 
 class mlmat_mlp_classifier : public mlmat_object_writable<mlmat_mlp_classifier, FFN<>> {
 public:
-    MIN_DESCRIPTION     {"Multi layer perceptron. This mlp can be used as a classifier."};
+    MIN_DESCRIPTION     {"Multi-layer perceptron. A feed-forward neural network usable as a classifier."};
     MIN_TAGS            {"ML"};
     MIN_AUTHOR          {"Todd Ingalls"};
-    MIN_RELATED         {"mlmat.svm"};
+    MIN_RELATED         {"mlmat.linear_svm, mlmat.mlp_regressor"};
     
     attribute<int> hidden_layers { this, "hidden_layers", 1,
         description {
@@ -54,7 +54,7 @@ public:
     };
     
     attribute<double> step_size { this, "step_size", 0.01,
-        description { "Step size for parallel SGD optimizer." }
+        description { "Step size for the sgd and adam optimizers." }
     };
     
     attribute<double> batch_size { this, "batch_size", 50,

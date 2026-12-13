@@ -78,3 +78,29 @@ set_property(TARGET mlmat_modal_drive_test PROPERTY CXX_STANDARD 17)
 set_property(TARGET mlmat_modal_drive_test PROPERTY CXX_STANDARD_REQUIRED ON)
 
 add_test(NAME mlmat.modal.drive COMMAND mlmat_modal_drive_test)
+
+# The drum-chain reproduction (the snare/tom fit round): a
+# synthetic circular tom through the REAL analysis chain -- the
+# physics, STFT, spectral_find_peaks, the MQ tracker, the fit's
+# gates, the family ranking -- pinning the analysis settings'
+# partial yield on dense drum material and the family selection
+# (the two-parameter lattice threading must not steal a
+# resolvable circular drum). Links mlmat::fft for the STFT core.
+add_executable(mlmat_modal_drum_test
+    modal_drum_test.cpp
+)
+
+# the stub c74_min.h in this directory (copied from the spectral
+# suite) must shadow the real min header for the shared STFT core
+target_include_directories(mlmat_modal_drum_test
+    BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+target_link_libraries(mlmat_modal_drum_test PRIVATE mlmat::deps mlmat::fft)
+
+target_compile_definitions(mlmat_modal_drum_test PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:_USE_MATH_DEFINES>)
+
+set_property(TARGET mlmat_modal_drum_test PROPERTY CXX_STANDARD 17)
+set_property(TARGET mlmat_modal_drum_test PROPERTY CXX_STANDARD_REQUIRED ON)
+
+add_test(NAME mlmat.modal.drum COMMAND mlmat_modal_drum_test)

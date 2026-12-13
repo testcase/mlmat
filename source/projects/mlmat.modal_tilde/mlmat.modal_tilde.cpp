@@ -117,7 +117,7 @@ inline const char* ex_type_name(int t)
 class mlmat_modal : public object<mlmat_modal>, public vector_operator<>
 {
 public:
-    MIN_DESCRIPTION    { "A modal resonator bank driven by a signal, pluck and strike messages, and physical exciters (bouncing mass, hammer, barrier, bow, reed, lips or jet), reading its modes from the matrices produced by mlmat.modal_decompose." };
+    MIN_DESCRIPTION    { "A modal resonator bank driven by a signal, pluck and strike messages, and physical exciters (bounce, hammer, gravstrike, disturb, disturb2, bow, reed, lips or jet), reading its modes from the matrices produced by mlmat.modal_decompose." };
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal_decompose, mlmat.oscbank~, resonator~, oscbank~" };
@@ -917,7 +917,7 @@ public:
     // not settable here (the old type branch and the auto-extend came
     // out with the roster-lock round)
     message<> ex_msg { this, "ex",
-        "Configures one exciter by index (ex 1 ... is the first; the roster itself is fixed at instantiation by <at>exciters</at>). Universal, on every type: ex index active 0 or 1 gates the slot's processing (0 silences it without touching its parameters, 1 restores it instantly); ex index pos x y places the contact (one value sets x, two set both); ex index width w is its spatial window (0 is a point). Type-specific parameters, one meaning per type. The contact exciters (bounce, hammer, gravstrike, disturb, disturb2, bow) take structure-relative drive units, like strike's amp -- the same numbers land at the same level on ANY structure: mass (relative to the structure at the contact; 5 is a mallet), stiff (relative felt hardness, thud to click), damp, stroke and dist (thousandths of the full swing), speed (the bow's loudness: the sustained amplitude is roughly speed times 2 pi), pressure (the bow's grip; 0 lifts it), and the trigger velocity is in the same drive units. The wind exciters keep physical units: mass grams for the reed and lips (0 selects the static reed), stiff the kPa closing pressure for the reed and the lip resonance in Hz for the lips, damp N s/m (the lips read it as a damping ratio), dist mm the jet's embouchure length, speed m/s, and pressure the kPa mouth pressure for reed and lips, the blowing drive for the jet. The one event: ex index trigger velocity fires a hammer or gravstrike once (bare trigger fires at velocity 1; inactive or muted slots refuse it with a console notice). Indices past the roster are an error (no adding or removing exciters), unrecognized messages are an error, and every value is clamped and unit-converted here identically however it arrives (message, dictionary, or dump recall). See the dump message to read the full state.",
+        "Configures one exciter by index: ex 1 is the first slot, and the roster itself is fixed at instantiation by <at>exciters</at>. Universal, on every type: ex index active 0 or 1 gates the slot's processing (0 silences it without touching its parameters, 1 restores it instantly); ex index pos x y places the contact (one value sets x, two set both); ex index width w is its spatial window (0 is a point). Type-specific parameters, one meaning per type. The contact exciters (bounce, hammer, gravstrike, disturb, disturb2, bow) take structure-relative drive units, like strike's amp -- the same numbers land at the same level on ANY structure: mass (relative to the structure at the contact; 5 is a mallet), stiff (relative felt hardness, thud to click), damp, stroke and dist (thousandths of the full swing), speed (the bow's loudness: the sustained amplitude is roughly speed times 2 pi), pressure (the bow's grip; 0 lifts it), and the trigger velocity is in the same drive units. The wind exciters keep physical units: mass grams for the reed and lips (0 selects the static reed), stiff the kPa closing pressure for the reed and the lip resonance in Hz for the lips, damp N s/m (the lips read it as a damping ratio), dist mm the jet's embouchure length, speed m/s, and pressure the kPa mouth pressure for reed and lips, the blowing drive for the jet. The one event: ex index trigger velocity fires a hammer or gravstrike once (bare trigger fires at velocity 1; inactive or muted slots refuse it with a console notice). Indices past the roster are an error (no adding or removing exciters), unrecognized messages are an error, and every value is clamped and unit-converted here identically however it arrives (message, dictionary, or dump recall). See the dump message to read the full state.",
         MIN_FUNCTION {
             if (args.size() < 2)
                 return {};
@@ -2504,7 +2504,7 @@ private:
                     nd->masses[i] = static_cast<double>(reinterpret_cast<const float*>(cell)[2]);
             }
             if (nd->freqs[i] <= 0.0)
-                return "modal matrix contains a non-positive frequency.";
+                return "modal matrix contains a non-positive frequency. Is this a peaks or spectral matrix? The parameters come from mlmat.modal_fit or mlmat.modal_decompose (spectral_peaks' 3-plane output is amplitudes, frequencies, phases -- its amplitudes read as frequencies here).";
             if (!(nd->masses[i] > 0.0))
                 nd->masses[i] = 1.0;   // a massless mode cannot be force-driven
         }

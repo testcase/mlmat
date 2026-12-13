@@ -71,6 +71,7 @@ public:
     outlet<> m_signal_outlet { this, "(signal) the resynthesized audio", "signal" };
 
     message<> jit_matrix { this, "jit_matrix",
+        "Receive the analysis matrix to scan: 2-plane (amplitudes, frequencies) or 3-plane (with phases, which are ignored -- the oscillators free-run).",
         MIN_FUNCTION {
             if (!args.empty()) {
                 const auto err = m_engine.matrix_input(static_cast<max::t_symbol*>(args[0]),
@@ -84,6 +85,7 @@ public:
 
 
     message<> copybuf { this, "copybuf",
+        "Replace the oscillator's sine wavetable with the contents of the named buffer~ (the ioscbank~ convention).",
         MIN_FUNCTION {
             const auto err = m_engine.copybuf(args, min::object_base::maxobj());
             if (!err.empty())

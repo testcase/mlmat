@@ -22,13 +22,13 @@ public:
     MIN_DESCRIPTION {"A Linear Regression Model. An implementation of simple linear regression and ridge regression using ordinary least squares.  Given a dataset and responses, a model can be trained and saved for later use, or a pre-trained model can be used to output regression predictions for a test set."};
     MIN_TAGS        {"ML"};
     MIN_AUTHOR      {"Todd Ingalls"};
-    MIN_RELATED     {"mlmat.gmm"};
+    MIN_RELATED     {"mlmat.mlp_regressor, mlmat.linear_svm"};
 
     attribute<double> lambda { this, "lambda", 0.0,
         description { "Tikhonov regularization for ridge regression. If 0, the method reduces to linear regression."},
     };
     
-    message<> train {this, "train", "Train model.",
+    message<> train {this, "train", "Train model. After training, the training-set error is output from the dumpout outlet.",
         MIN_FUNCTION {
             t_atom a[1];
             if(!m_responses) {

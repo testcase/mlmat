@@ -31,12 +31,12 @@ public:
     MIN_TAGS		{"ML"};
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.id3_tree"};
-    MIN_DISCUSSION  {"The Hoeffding tree is well suited for incremental learning meaning that rather than provide all the data at once it will refine the decision tree as it receives more data. However, it can be used as a traditional decision tree if the <at>batch_mode</at> attribute is set to 1."};
+    MIN_DISCUSSION  {"Training is incremental: send train repeatedly as new data arrives and the tree is refined in place from the new samples alone, without retraining on the full history. The data and labels accumulate in the training inlets between train messages (clear them, and the model, with clear); set @reset_tree to discard the previous tree on the next train instead of refining it, or @batch_mode 1 for a traditional single-pass batch fit. After each training the accuracy on the accumulated data is output from the dumpout outlet, followed by done (or error). With @background_thread on, training returns immediately and the previous tree keeps answering predictions until the new one lands."};
     
     // define an optional argument for setting the message
     attribute<bool> batch_mode { this, "batch_mode", false,
         description {
-            "The training may be performed in batch mode (like a typical decision tree algorithm) by specifying the option, but this may not be the best option for large datasets."
+            "Train in one batch pass like a typical decision tree, instead of the streaming incremental mode."
         }
     };
     
@@ -109,7 +109,7 @@ public:
         }
     };
     
-    message<> clear { this, "clear", "clear model.",
+    message<> clear { this, "clear", "Clear the accumulated data, labels and the model.",
         MIN_FUNCTION {
             m_model.model.reset();
             m_data.reset();
@@ -119,7 +119,7 @@ public:
         
     };
     
-    message<> train {this, "train", "Train model.",
+    message<> train {this, "train", "Train model. After training, the accuracy on the accumulated training data is output from the dumpout outlet.",
         MIN_FUNCTION {
             size_t numClasses = 0;
             arma::Row<size_t> predictions;

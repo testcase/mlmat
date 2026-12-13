@@ -110,7 +110,7 @@ class mlmat_modal_decompose : public object<mlmat_modal_decompose>, public matri
     };
 
 public:
-    MIN_DESCRIPTION    { "Solve the modes of a resonant structure (bar, beam or membrane) and output the modal parameters and mode shapes as matrices." };
+    MIN_DESCRIPTION    { "Solve the modes of a resonant structure (bar, beam, string, rod, tube, membrane, plate or circular drum head) and output the modal parameters and mode shapes as matrices." };
     MIN_TAGS        { "jitter, mlmat, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.modal~, mlmat.buffer_stft, jit.matrix" };
@@ -120,11 +120,48 @@ public:
     // (the attribute is named "structure", not "type": the mop wrap
     // installs the standard jit-matrix "type" attribute on the max
     // wrapper, and a same-named attribute would be swallowed by it)
+    // --- per-family DEFAULTS (the Q2 round) ---
+    // the shared attribute defaults are the BAR's values (one
+    // youngs/density/area/radius set for eight families), and a
+    // fresh solve of several families was SILENT out of the box:
+    // the string read @area 180 mm^2 (a bar cross-section, 1.4
+    // kg/m of "wire" -- f1 15.7 Hz), the beam carried the bar's
+    // profile at the bar's length (13.6 Hz), the membrane read
+    // the bar's VOLUMETRIC density as an area density (7850
+    // kg/m^2 -- 0.49 Hz), the circular the tube's 0.01 m bore as
+    // its head radius (9.6 Hz). four of eight families infrasonic
+    // from defaults. the fix: choosing @structure resets the
+    // family's own attributes to ITS canonical instrument (the
+    // builders' own defaults -- the values the physics headers
+    // were calibrated against), with one console line listing
+    // what was set. the construction-order trap (see modal_fit's
+    // structure setter): min runs the DEFAULT through this setter
+    // at member-construction time, BEFORE the attributes below
+    // exist -- the m_defaults_ready guard short-circuits that
+    // pass, and the constructor body arms it
+    bool m_defaults_ready = false;
+    min::symbol m_current_structure;
+    void apply_family_defaults(min::symbol fam);
+
     attribute<min::symbol> type { this, "structure", "bar",
         description {
-            "Structure to solve: bar, beam, membrane, string, rod, tube, plate or circular. Bar is a free-free flexural beam (marimba-style), beam a fixed-free cantilever, membrane a rectangle fixed on all edges, string a wire under tension fixed at both ends, rod a free-free longitudinal wave guide excited by axial strikes, tube an air column (stopped with @sealed), plate a simply-supported rectangle, circular a round drum head."
+            "Structure to solve: bar, beam, membrane, string, rod, tube, plate or circular. Bar is a free-free flexural beam (marimba-style), beam a fixed-free cantilever, membrane a rectangle fixed on all edges, string a wire under tension fixed at both ends, rod a free-free longitudinal wave guide excited by axial strikes, tube an air column (stopped with <at>sealed</at>), plate a simply-supported rectangle, circular a round drum head. Choosing a structure resets that family's attributes to its own canonical instrument (string: a 0.05 square-millimeter wire at 80 N; rod: 2 m; beam: a 0.15 m tine; membrane: a 0.2 kg-per-square-meter head; circular: a 0.2 m radius drum; with the family's own damping), announced with one console line -- set your own values afterwards, and bang to solve."
         },
-        range {"bar", "beam", "membrane", "string", "rod", "tube", "plate", "circular"}
+        range {"bar", "beam", "membrane", "string", "rod", "tube", "plate", "circular"},
+        setter { MIN_FUNCTION {
+            // the per-family default reset (see the comment block
+            // above): armed only after construction, only on an
+            // actual CHANGE (a re-set of the current structure
+            // never clobbers)
+            if (m_defaults_ready) {
+                const auto fam = static_cast<symbol>(args[0]);
+                if (fam != m_current_structure) {
+                    apply_family_defaults(fam);
+                    m_current_structure = fam;
+                }
+            }
+            return args;
+        } }
     };
 
     // --- beam / bar parameters ---
@@ -151,14 +188,14 @@ public:
 
     attribute<double> density { this, "density", 7850.0,
         description {
-            "Density in kg per cubic meter (bar, beam, rod, string wire and plate) or kg per square meter (membrane and circular membrane)."
+            "Density in kg per cubic meter (bar, beam, rod, string wire and plate) or kg per square meter (membrane and circular membrane). Choosing a structure resets this to the family's canonical (membrane 0.2, circular 0.25 kg per square meter -- a real head, not the bar's volumetric value read as an area density)."
         },
         range {1.0, 20000.0}
     };
 
     attribute<double> area { this, "area", 180.0,
         description {
-            "Cross-section area in square millimeters (bar, beam and rod; for a string the wire cross-section, e.g. 0.008 for a 0.010 inch steel wire)."
+            "Cross-section area in square millimeters (bar, beam and rod; for a string the wire cross-section -- a 0.010 inch steel wire is 0.008). Choosing the string structure resets this to the wire's 0.05; the bar's 180 square-millimeter default reads as 1.4 kg per meter of wire."
         },
         range {0.001, 1.0e6}
     };
@@ -209,14 +246,14 @@ public:
     // --- solve parameters ---
     attribute<double> damping { this, "damping", 0.2,
         description {
-            "Constant modal damping ratio in percent of critical: 0.1 rings like a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head, 20 heavily damped."
+            "Constant modal damping ratio in percent of critical: 0.1 rings like a bell, 0.2 a steel bar, 2 wood, 3 to 8 a drum head, 20 heavily damped. Choosing a structure resets this to the family's own typical value (string 0.05, rod 0.5, tube 1, plate 1, membrane and circular 3)."
         },
         range {0.0001, 100.0}
     };
 
     attribute<double> dampalpha { this, "dampalpha", 0.0,
         description {
-            "Rayleigh damping that falls with frequency (boundary and clamp losses, e.g. a bar on a soft mount): the additional damping percent at 1 kHz, ten times larger at 100 Hz. 0 disables."
+            "Rayleigh damping that falls with frequency (boundary and clamp losses, like a bar on a soft mount): the additional damping percent at 1 kHz, ten times larger at 100 Hz. 0 disables."
         },
         range {0.0, 100.0}
     };
@@ -231,7 +268,7 @@ public:
     // --- tube parameters ---
     attribute<double> radius { this, "radius", 0.01,
         description {
-            "Tube inner radius (for the end correction) or circular membrane radius, in meters."
+            "Tube inner radius (for the end correction) or circular membrane radius, in meters. Choosing the circular structure resets this to its own 0.2 m head radius -- the tube's 0.01 m bore is not a drum head."
         },
         range {0.0001, 1.0}
     };
@@ -252,7 +289,7 @@ public:
     // --- tube tone holes (the chromatic woodwind) ---
     attribute<double> holeradius { this, "holeradius", 0.003,
         description {
-            "Tone hole radius in meters (with @holedepth, the hole's acoustic inertance -- how hard it vents). A hole near the bore radius with a shallow chimney vents hard; the first open hole from the sealed end sets the effective length. Holes are placed with the holes message."
+            "Tone hole radius in meters (with <at>holedepth</at>, the hole's acoustic inertance -- how hard it vents). A hole near the bore radius with a shallow chimney vents hard; the first open hole from the sealed end sets the effective length. Holes are placed with the holes message."
         },
         range {0.0001, 0.1}
     };
@@ -386,7 +423,7 @@ public:
 
     attribute<int, threadsafe::no, limit::clamp> shapepositions { this, "shapepositions", 128,
         description {
-            "Number of position samples for the line structures, or the rectangular grid resolution of the circular membrane's output (one side of the bounding square). Ignored by membrane and plate, whose grids are @nx by @ny."
+            "Number of position samples for the line structures, or the rectangular grid resolution of the circular membrane's output (one side of the bounding square). Ignored by membrane and plate, whose grids are the <at>nx</at> and <at>ny</at> attributes."
         },
         range {2, 1024}
     };
@@ -480,7 +517,38 @@ public:
         }
     };
 
-    mlmat_modal_decompose() = default;
+
+    // the refpage's bang entry: with OWN_OUTPUTMATRIX, bang arrives
+    // as the usurped "outputmatrix" mop method, so min's method map
+    // never contains it and the stock docgen omitted the object's
+    // PRIMARY trigger (the discussion said "Send bang" while the
+    // method list said nothing). the docgen main injects the row
+    // from this table via mlmat::doc_inject_methods
+    struct c_method_meta_t {
+        const char* name;
+        const char* digest;
+        const char* description;
+    };
+    static std::vector<c_method_meta_t> c_methods()
+    {
+        return {
+            { "bang",
+              "Solve the current structure and output the modal parameter and mode-shape matrices.",
+              "Solve the current structure and output the modal parameter and mode-shape matrices. Large meshes take seconds; a new bang while solving is last-write-wins. The tube's tone-hole messages re-solve immediately on their own." },
+        };
+    }
+
+    mlmat_modal_decompose()
+    {
+        // arm the structure setter's per-family default reset (the
+        // construction-time default pass took the setter while the
+        // later attributes did not exist; this is the earliest safe
+        // point). the initial structure is the declared default
+        // "bar", whose canonical == the shared attribute defaults
+        // -- nothing to reset
+        m_current_structure = static_cast<min::symbol>(type.get());
+        m_defaults_ready = true;
+    }
 
     ~mlmat_modal_decompose()
     {
@@ -1060,6 +1128,79 @@ private:
         max::outlet_anything(m_dumpout, max::gensym("pitch"), 1, &a);
     }
 };
+
+// the per-family canonical instrument (the builders' own
+// defaults -- the values the physics was calibrated against).
+// runs POST-construction only (the setter's m_defaults_ready
+// guard): every attribute object exists, and each write runs the
+// attribute's own clamps. the values chosen so every family's
+// default solve lands AUDIBLE (the audit: four of eight families
+// were infrasonic from the shared defaults -- string 15.7 Hz,
+// beam 13.6, membrane 0.49, circular 9.6), with each family's own
+// damping (the attribute description's own instrument table)
+void mlmat_modal_decompose::apply_family_defaults(min::symbol fam)
+{
+    std::string list;
+    auto note = [&](const std::string& s) {
+        list += list.empty() ? s : ", " + s;
+    };
+    dampalpha = 0.0;
+    if (fam == symbol("bar")) {
+        length = 0.6; elements = 32; youngs = 200.0; density = 7850.0;
+        area = 180.0; inertia = 0.0; damping = 0.2; dampbeta = 0.0;
+        note("length 0.6, youngs 200, density 7850, area 180, inertia 0");
+        note("damping 0.2, dampalpha 0, dampbeta 0");
+    } else if (fam == symbol("beam")) {
+        // a kalimba tine is SHORT -- the bar's cross-section at
+        // the bar's 0.6 m is a 13.6 Hz diving board
+        length = 0.15; elements = 32; youngs = 200.0; density = 7850.0;
+        area = 180.0; inertia = 0.0; damping = 0.2; dampbeta = 0.0;
+        note("length 0.15, youngs 200, density 7850, area 180, inertia 0");
+        note("damping 0.2, dampalpha 0, dampbeta 0");
+    } else if (fam == symbol("string")) {
+        // a 0.25 mm steel wire (the builder's canonical) at 80 N:
+        // f1 ~ 376 Hz -- a guitar-gauge default, not the bar's
+        // 180 mm^2 cross-section (which read as 1.4 kg/m of wire)
+        length = 0.6; elements = 32; density = 7850.0;
+        area = 0.05; inertia = 0.0; tension = 80.0;
+        damping = 0.05; dampbeta = 0.0;
+        note("length 0.6, tension 80, area 0.05, density 7850, inertia 0");
+        note("damping 0.05, dampalpha 0, dampbeta 0");
+    } else if (fam == symbol("rod")) {
+        // longitudinal waves are area-independent: only length
+        // moves the register, and 0.6 m reads 4.1 kHz -- a chime
+        // register wants meters
+        length = 2.0; elements = 32; youngs = 200.0; density = 7850.0;
+        area = 180.0; damping = 0.5; dampbeta = 0.0;
+        note("length 2, youngs 200, density 7850, area 180");
+        note("damping 0.5, dampalpha 0, dampbeta 0");
+    } else if (fam == symbol("tube")) {
+        length = 0.6; elements = 32; radius = 0.01; temperature = 20.0;
+        damping = 1.0; dampbeta = 1.0;
+        note("length 0.6, radius 0.01, temperature 20");
+        note("damping 1, dampalpha 0, dampbeta 1");
+    } else if (fam == symbol("membrane")) {
+        nx = 12; ny = 8; width = 0.5; height = 0.3; tension = 500.0;
+        density = 0.2; damping = 3.0; dampbeta = 0.0;
+        note("width 0.5, height 0.3, tension 500, density 0.2, nx 12, ny 8");
+        note("damping 3, dampalpha 0, dampbeta 0");
+    } else if (fam == symbol("plate")) {
+        nx = 12; ny = 8; width = 0.5; height = 0.3; thickness = 0.003;
+        youngs = 200.0; density = 7850.0; poisson = 0.3;
+        damping = 1.0; dampbeta = 0.0;
+        note("width 0.5, height 0.3, thickness 0.003, youngs 200, density 7850, poisson 0.3, nx 12, ny 8");
+        note("damping 1, dampalpha 0, dampbeta 0");
+    } else if (fam == symbol("circular")) {
+        nx = 12; ny = 8; radius = 0.2; tension = 500.0;
+        density = 0.25; damping = 3.0; dampbeta = 0.0;
+        note("radius 0.2, tension 500, density 0.25, nx 12, ny 8");
+        note("damping 3, dampalpha 0, dampbeta 0");
+    }
+    if (!list.empty())
+        cout << "structure " << std::string(fam) << ": " << list
+             << " -- the family's canonical defaults, bang to solve"
+             << endl;
+}
 
 MIN_EXTERNAL(mlmat_modal_decompose);
 

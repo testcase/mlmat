@@ -233,6 +233,103 @@ static void match_tests()
         check(s_mem < s_str, "discrimination: membrane beats string");
     }
 
+    // ---- the FAMILY SELECTION (select_family): the evidence bar
+    // and the parameter toll, the drum round's guards --
+    //
+    // the threading refusal: two partials on a 2d lattice thread
+    // to machine precision but sit under the 2-parameter bar --
+    // the fit must refuse, never emit the threaded family
+    {
+        const double f1 = 200.0;
+        const auto q = family_ladder(match_family::membrane, 24, 0.5);
+        std::vector<fit_track_t> rows;
+        for (int i = 0; i < 2; ++i)
+            rows.push_back(mrow(f1 * q[i], 2.0 * pi * 0.04 * f1 * q[i],
+                                1.0 / (1.0 + i)));
+        fit_config_t cfg;
+        cfg.max_modes = 24;
+        cfg.match_tolerance = 0.02;
+        std::vector<match_result_t> fits;
+        structure_params_t mp2;
+        mp2.density = 0.2;
+        fits.push_back(fit_structure(match_family::membrane, rows, mp2, cfg));
+        fits.push_back(fit_structure(match_family::string, rows,
+                                     structure_params_t{}, cfg));
+        check(fits[0].score < 1.0e-9,
+              "selection: the 2d lattice threads two partials to"
+              " machine precision (the bait)");
+        const double cap = std::pow(std::log(1.0
+            + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
+        check(select_family(fits, cap) < 0,
+              "selection: two partials are under the evidence bar"
+              " -- the fit refuses (no lattice threading)");
+    }
+
+    // the marimba precedent survives: three partials at string
+    // ladder modes 1, 4, 12 (a genuinely sparse but honest
+    // spectrum) -- the one-scalar bar is 3 and string clears it
+    {
+        const double f1 = 400.0;
+        const auto q = family_ladder(match_family::string, 24);
+        std::vector<fit_track_t> rows;
+        const int modes[] = { 0, 3, 11 };
+        for (int i = 0; i < 3; ++i)
+            rows.push_back(mrow(f1 * q[modes[i]],
+                                2.0 * pi * 0.001 * f1 * q[modes[i]],
+                                1.0 / (1.0 + i)));
+        fit_config_t cfg;
+        cfg.max_modes = 24;
+        cfg.match_tolerance = 0.02;
+        std::vector<match_result_t> fits;
+        fits.push_back(fit_structure(match_family::string, rows,
+                                    structure_params_t{}, cfg));
+        fits.push_back(fit_structure(match_family::bar, rows,
+                                     structure_params_t{}, cfg));
+        fits.push_back(fit_structure(match_family::circular, rows,
+                                     structure_params_t{}, cfg));
+        const double cap = std::pow(std::log(1.0
+            + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
+        const long sel = select_family(fits, cap);
+        check(sel == 0
+              && fits[static_cast<size_t>(sel)].family
+                     == match_family::string,
+              "selection: the marimba's 3-partial string fit"
+              " clears its evidence bar and wins");
+    }
+
+    // the toll prices flexibility without breaking genuine 2d
+    // recoveries: a membrane's own 10 partials, the membrane fit
+    // plus the string and circular competitors -- membrane pays
+    // the toll and still wins
+    {
+        const double f1 = 190.0;
+        const double aspect = 2.0 / 3.0;
+        const auto q = family_ladder(match_family::membrane, 24, aspect);
+        std::vector<fit_track_t> rows;
+        for (size_t i = 0; i < 10; ++i)
+            rows.push_back(mrow(f1 * q[i], 2.0 * pi * 0.05 * f1 * q[i],
+                                1.0 / (1.0 + static_cast<double>(i))));
+        fit_config_t cfg;
+        cfg.max_modes = 24;
+        cfg.match_tolerance = 0.02;
+        structure_params_t mp;
+        mp.density = 0.2;
+        std::vector<match_result_t> fits;
+        fits.push_back(fit_structure(match_family::membrane, rows, mp, cfg));
+        fits.push_back(fit_structure(match_family::string, rows,
+                                     structure_params_t{}, cfg));
+        fits.push_back(fit_structure(match_family::circular, rows,
+                                     structure_params_t{}, cfg));
+        const double cap = std::pow(std::log(1.0
+            + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
+        const long sel = select_family(fits, cap);
+        check(sel >= 0
+              && fits[static_cast<size_t>(sel)].family
+                     == match_family::membrane,
+              "selection: a genuine membrane recovery pays the"
+              " parameter toll and still wins");
+    }
+
     // a synthetic BAR: partials exactly on the ladder
     {
         const double f1 = 520.0;

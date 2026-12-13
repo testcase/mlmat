@@ -19,7 +19,7 @@ t_jit_err mlmat_matrix_calc(t_object* x, t_object* inputs, t_object* outputs);
 
 class mlmat_convert : public mlmat_object<mlmat_convert> {
 public:
-    MIN_DESCRIPTION	{"Convert matrices between mlmat modes. Converts a matrix to between different mlmat modes. <at>input</at> specifies the expected input mode and <at>output</at> indicates the mode to convert to. Note that this will fail if attempting to convert from mode 1 or 2 to mode 0 if the resulting matrix would require more than 32 planes."};
+    MIN_DESCRIPTION	{"Convert matrices between mlmat modes. <at>input</at> specifies the expected input mode and <at>output</at> indicates the mode to convert to: 0 means each cell is a data point with each plane one feature, 1 means each row is a data point, 2 means each column is a data point. Note that this will fail if attempting to convert from mode 1 or 2 to mode 0 if the resulting matrix would require more than 32 planes."};
     MIN_TAGS		{"ml"};
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.scaling, mlmat.lookup"};
@@ -27,7 +27,7 @@ public:
     attribute<int, threadsafe::no, limit::clamp, allow_repetitions::no> input_mode{ this, "input", 0,
         range {0,2},
         description {
-            "Input mode for matrices. "
+            "The input matrix's mode: 0 each cell is a data point (one plane per feature), 1 each row, 2 each column."
 
         }
     };
@@ -35,7 +35,7 @@ public:
     attribute<int, threadsafe::no, limit::clamp, allow_repetitions::no> output_mode { this, "output", 0,
         range {0,2},
         description {
-            "Output mode for matrices. "
+            "The output matrix's mode: 0 each cell is a data point (one plane per feature), 1 each row, 2 each column."
         }
     };
 

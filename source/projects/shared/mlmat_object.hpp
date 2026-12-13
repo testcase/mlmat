@@ -251,7 +251,7 @@ public:
     c74::min::attribute<int, c74::min::threadsafe::no, c74::min::limit::clamp, c74::min::allow_repetitions::no> mode { this, "mode", 0,
         c74::min::range {0,2},
         c74::min::description {
-            "Input mode for matrices. "
+            "How matrices are interpreted: 0 means each cell is a data point with each plane one feature, 1 means each row is a data point, 2 means each column is a data point."
         },
         c74::min::setter { MIN_FUNCTION {
             m_mode_changed = true;
@@ -304,7 +304,7 @@ public:
     c74::min::attribute<int, c74::min::threadsafe::no, c74::min::limit::clamp, c74::min::allow_repetitions::no> mode { this, "mode", 0,
         c74::min::range {0,2},
         c74::min::description {
-            "Input mode for matrices. "
+            "How matrices are interpreted: 0 means each cell is a data point with each plane one feature, 1 means each row is a data point, 2 means each column is a data point."
         },
         c74::min::setter { MIN_FUNCTION {
             m_mode_changed = true;
@@ -315,7 +315,7 @@ public:
     //this will likely be moved to mlmat_operator
     c74::min::attribute<bool> autoscale { this, "autoscale", false,
         c74::min::description {
-            "Automatically scale data based on scaling_type."
+            "Automatically scale data before training and querying using the selected <at>scaler</at> strategy. After changing this, resubmit the training or reference data (the fitted scaler is invalidated)."
         },
         c74::min::setter { MIN_FUNCTION {
             // changing the scaling configuration invalidates the fitted
@@ -327,7 +327,7 @@ public:
     
     c74::min::attribute<c74::min::symbol> scaler { this, "scaler", "normalization",
         c74::min::description {
-            "The scaler type."
+            "The scaling strategy applied to the data when @autoscale is on: none, min_max, standardize, pca_whitening, zca_whitening or mean_normalization."
         },
         c74::min::setter { MIN_FUNCTION {
             m_scaler_changed = true;
@@ -338,22 +338,19 @@ public:
     
     c74::min::attribute<int> scaler_min { this, "scaler_min", 0,
         c74::min::description {
-            "Minimum value. "
-            "Minimum value. "
+            "Minimum value for the min_max scaler."
         }
     };
     
     c74::min::attribute<int> scaler_max { this, "scaler_max", 1,
         c74::min::description {
-            "Maximum value. "
-            "Maximum value. "
+            "Maximum value for the min_max scaler."
         }
     };
     
     c74::min::attribute<double> scaler_epsilon { this, "scaler_epsilon", .00005,
         c74::min::description {
-            "Epsilon value. "
-            "Epsilon value. "
+            "The regularization epsilon for the pca_whitening and zca_whitening scalers."
         }
     };
     
@@ -373,6 +370,7 @@ public:
     };
     
     c74::min::message<> write {this, "write",
+        "Write the trained model to a file. An optional filename argument sets the destination; without it a save dialog is shown.",
         MIN_FUNCTION {
             using namespace c74::min;
             try {
@@ -386,6 +384,7 @@ public:
     };
     
     c74::min::message<> read {this, "read",
+        "Read a previously saved model file. An optional filename argument sets the source; without it a file dialog is shown.",
         MIN_FUNCTION {
             using namespace c74::min;
             try {
@@ -511,7 +510,7 @@ public:
     c74::min::attribute<int, c74::min::threadsafe::no, c74::min::limit::clamp, c74::min::allow_repetitions::no> mode { this, "mode", 0,
         c74::min::range {0,2},
         c74::min::description {
-            "Input mode for matrices. "
+            "How matrices are interpreted: 0 means each cell is a data point with each plane one feature, 1 means each row is a data point, 2 means each column is a data point."
         },
         c74::min::setter { MIN_FUNCTION {
             m_mode_changed = true;
@@ -522,7 +521,7 @@ public:
     //this will likely be moved to mlmat_operator
     c74::min::attribute<bool> autoscale { this, "autoscale", false,
         c74::min::description {
-            "Automatically scale data based on scaling_type."
+            "Automatically scale data before training and querying using the selected <at>scaler</at> strategy. After changing this, resubmit the training or reference data (the fitted scaler is invalidated)."
         },
         c74::min::setter { MIN_FUNCTION {
             // changing the scaling configuration invalidates the fitted
@@ -534,7 +533,7 @@ public:
     
     c74::min::attribute<c74::min::symbol> scaler { this, "scaler", "normalization",
         c74::min::description {
-            "The scaler type."
+            "The scaling strategy applied to the data when @autoscale is on: none, min_max, standardize, pca_whitening, zca_whitening or mean_normalization."
         },
         c74::min::setter { MIN_FUNCTION {
             m_scaler_changed = true;
@@ -545,22 +544,19 @@ public:
     
     c74::min::attribute<int> scaler_min { this, "scaler_min", 0,
         c74::min::description {
-            "Minimum value. "
-            "Minimum value. "
+            "Minimum value for the min_max scaler."
         }
     };
     
     c74::min::attribute<int> scaler_max { this, "scaler_max", 1,
         c74::min::description {
-            "Maximum value. "
-            "Maximum value. "
+            "Maximum value for the min_max scaler."
         }
     };
     
     c74::min::attribute<double> scaler_epsilon { this, "scaler_epsilon", .00005,
         c74::min::description {
-            "Epsilon value. "
-            "Epsilon value. "
+            "The regularization epsilon for the pca_whitening and zca_whitening scalers."
         }
     };
     
@@ -580,6 +576,7 @@ public:
     };
     
     c74::min::message<> write {this, "write",
+        "Write the trained model to a file. An optional filename argument sets the destination; without it a save dialog is shown.",
         MIN_FUNCTION {
             using namespace c74::min;
             try {
@@ -596,6 +593,7 @@ public:
     };
     
     c74::min::message<> read {this, "read",
+        "Read a previously saved model file. An optional filename argument sets the source; without it a file dialog is shown.",
         MIN_FUNCTION {
             using namespace c74::min;
             try {

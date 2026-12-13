@@ -127,6 +127,60 @@ void doc_enhance(const min_class_type& instance, const std::string& refpage_full
 }
 
 // ---------------------------------------------------------------------------
+// method injection: MESSAGES the min layer cannot see. the pattern
+// case is mlmat.modal_decompose's bang -- with OWN_OUTPUTMATRIX it
+// arrives as the usurped "outputmatrix" mop method, so min's method
+// map never contains it and the stock page's methodlist omitted the
+// object's PRIMARY trigger entirely (the discussion said "Send
+// bang" while the method list said nothing). same format as the
+// stock <method> blocks
+// ---------------------------------------------------------------------------
+struct c_method_t {
+    std::string name;         ///< the message name as typed in Max
+    std::string digest;       ///< the one-line digest (no markup)
+    std::string description;  ///< the full description (no markup)
+};
+
+inline void doc_inject_methods(const std::string& refpage_fullpath,
+                               const std::vector<c_method_t>& c_methods)
+{
+    if (c_methods.empty()) {
+        return;
+    }
+    std::ifstream in(refpage_fullpath);
+    if (!in) {
+        return;
+    }
+    std::stringstream buf;
+    buf << in.rdbuf();
+    in.close();
+    std::string page = buf.str();
+    if (page.empty()) {
+        return;
+    }
+
+    // the injection point: right after the <methodlist> opening --
+    // injected methods lead the list
+    const size_t open = page.find("<methodlist>");
+    if (open == std::string::npos) {
+        return;
+    }
+    const size_t at = open + std::string("<methodlist>").size();
+    std::stringstream blocks;
+    for (const auto& m : c_methods) {
+        blocks << "\t\t<method name='" << m.name << "'>" << std::endl;
+        blocks << "\t\t\t<digest>" << m.digest << "</digest>" << std::endl;
+        blocks << "\t\t\t<description>" << m.description
+               << "</description>" << std::endl;
+        blocks << "\t\t</method>" << std::endl << std::endl;
+    }
+    page.insert(at, blocks.str());
+
+    std::ofstream out(refpage_fullpath);
+    out << page;
+}
+
+// ---------------------------------------------------------------------------
 // string helpers
 // ---------------------------------------------------------------------------
 

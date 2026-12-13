@@ -30,7 +30,7 @@ public:
 
     attribute<min::symbol> op { this, "op", "add",
         description {
-            "Bin-wise operation: add (complex sum), subtract (complex difference), multiply (complex product), max (the bin of whichever input has the larger magnitude), min (smaller magnitude), or mix (complex crossfade by the mix attribute)."
+            "Bin-wise operation: add (complex sum), subtract (complex difference), multiply (complex product), max, min, or mix (complex crossfade by <at>mix</at>). Max and min select the bin of whichever input has the larger or smaller magnitude."
         },
         range {"add", "subtract", "multiply", "max", "min", "mix"}
     };

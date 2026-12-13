@@ -23,14 +23,14 @@ void max_jit_mlmat_mproc(max_jit_wrapper *x, void *mop);
 
 class mlmat_sparse_autoencoder : public mlmat_object_writable<mlmat_sparse_autoencoder, SparseAutoencoderExt> {
 public:
-    MIN_DESCRIPTION	{"Sparse autoencoder. An autoencoder with a single hidden layer that attempt to impose a sparsity constraint."};
+    MIN_DESCRIPTION	{"Sparse autoencoder. An autoencoder with a single hidden layer that attempts to impose a sparsity constraint."};
     MIN_TAGS		{"ML"};
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.mlp_regressor"};
     
     attribute<int> hidden_size { this, "hidden_size", 2,
         description {
-            "Size of input vector expected at the hidden layer."
+            "Number of neurons in the hidden layer (the dimensionality of the learned representation)."
         }
     };
     

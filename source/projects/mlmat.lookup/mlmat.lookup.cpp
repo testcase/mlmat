@@ -23,7 +23,7 @@ public:
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.scaling"};
 
-    message<> clear { this, "clear", "clear model.",
+    message<> clear { this, "clear", "Clear the stored data matrix.",
         MIN_FUNCTION {
             m_data.reset();
             return {};

@@ -513,10 +513,11 @@ struct structure_params_t {
     double dampbeta_pct = -1.0;
 };
 
-/// the fitted aspect from the physical params (the forward decl
-/// sits above family_ladder): the membrane's height/width, the
-/// plate's (height/width)^2 (its ladder is linear in m^2), the
-/// circular's 1 (a single scalar ladder)
+/// the fitted aspect from the physical params: the membrane's and
+/// the plate's height/width (the plate's LADDER squares it
+/// internally -- f_mn/fa = m^2 + rho^2 n^2), the circular's 1 (a
+/// single scalar ladder). the width is the longer side by
+/// convention, so the aspect is <= 1
 inline double family_aspect(match_family fam, const structure_params_t& p)
 {
     double a = p.width, b = p.height;
@@ -1093,6 +1094,76 @@ inline match_result_t fit_structure(match_family fam,
         }
     }
     return res;
+}
+
+// ---------------------------------------------------------------------------
+// FAMILY SELECTION: the evidence bar and the parameter toll (the
+// snare/tom round). the raw score alone lets flexible lattices
+// steal drums: the two-parameter families (membrane, plate) can
+// warp their lattice through almost any small partial set, and
+// with two partials they thread to MACHINE precision (the user's
+// tom: membrane 4e-11 on 2 fitted partials while every one-scalar
+// family -- circular included -- sat at the capped-miss floor;
+// the threading is lattice geometry, not physics).
+// ---------------------------------------------------------------------------
+
+/// the family's free parameters: the one-scalar ladders (bar,
+/// beam, string, rod, both tubes, circular's Bessel ladder) fit
+/// one; the 2d lattices (membrane, plate) fit two (the scale
+/// AND the aspect)
+inline long family_fit_params(match_family fam)
+{
+    switch (fam) {
+        case match_family::membrane:
+        case match_family::plate:
+            return 2;
+        default:
+            return 1;
+    }
+}
+
+/// THE EVIDENCE BAR: a family's claim is only meaningful when the
+/// evidence constrains its free parameters -- the claimed partials
+/// must exceed twice the parameter count (one-scalar families
+/// need 3, the 2d lattices 5). the marimba precedent survives
+/// (its 3 partials claimed by the one-scalar string family);
+/// two-partial lattices do not. below the bar the fit REFUSES to
+/// pick, and the object falls back to the measured-partials model
+/// (the recording re-rung) -- the honest model when the ladders
+/// cannot be tested.
+///
+/// THE PARAMETER TOLL: each free parameter beyond the first costs
+/// a tenth of the capped-miss floor -- the flexible lattices pay
+/// for their freedom in the ranking. calibrated so a GENUINE 2d
+/// recovery (score ~1e-10, every partial claimed) still beats any
+/// capped line family, while a 30x threading margin over circular
+/// (the snare: plate 1.27e-5 vs circular 3.78e-4) flips.
+///
+/// returns the winning index into `fits`, or -1 when every family
+/// sits under its evidence bar. the returned ranking is the
+/// tolled score -- the same number the object reports.
+inline long select_family(const std::vector<match_result_t>& fits,
+                          double dist_cap)
+{
+    long best = -1;
+    double best_s = 1.0e30;
+    for (size_t i = 0; i < fits.size(); ++i) {
+        const match_result_t& f = fits[i];
+        long nclaimed = 0;
+        for (long c : f.claimed)
+            if (c >= 0)
+                ++nclaimed;
+        if (nclaimed < 2 * family_fit_params(f.family) + 1)
+            continue;   // under the evidence bar
+        const double toll = 0.1 * dist_cap
+            * static_cast<double>(family_fit_params(f.family) - 1);
+        const double s = f.score + toll;
+        if (s < best_s) {
+            best_s = s;
+            best = static_cast<long>(i);
+        }
+    }
+    return best;
 }
 
 } // namespace modal

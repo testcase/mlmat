@@ -25,7 +25,7 @@ public:
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.buffer_stft, sigmund~, jit.fft" };
-    MIN_DISCUSSION  {"The input is the 2-plane spectral matrix output by <o>mlmat.buffer_stft</o> (plane 0 and plane 1 hold either real and imaginary parts, or magnitudes and phases, according to the <at>input_polar</at> attribute). In <at>mode</at> peaks, the object finds the spectral peaks of each frame -- bins that are local maxima above the <at>threshold</at>, refined with parabolic interpolation for the true amplitude and frequency -- and outputs the strongest <at>max_peaks</at> of them as a 3-plane matrix: plane 0 amplitudes, plane 1 frequencies in Hz, plane 2 the analysis phases in radians at each peak's bin -- the complete (amplitude, frequency, phase) partial data that <o>mlmat.buffer_mqsynth</o> synthesizes from. In <at>mode</at> reassigned, peaks are detected the same way but their frequencies are computed from the STFT phase difference between consecutive frames (instantaneous frequency estimation), which gives exact sub-bin precision for stable sinusoids. Set <at>overlap</at> to match the STFT analysis overlap for correct results. For every-bin output with amplitudes and reassigned frequencies use <o>mlmat.spectral_reassign</o> instead. By default (<at>output</at> amplitudes) plane 0 holds true signal amplitudes, corrected with the coherent gain of the analysis <at>window</at> (set <at>window</at> to match mlmat.buffer_stft's window): a sinusoid of amplitude A reads as A regardless of fftsize and window. <at>output</at> magnitudes returns the raw windowed magnitudes of the analysis instead. <at>threshold</at> always gates on those raw magnitudes, regardless of <at>output</at>. Without tracking, the columns hold the per-frame amplitude ranking: column k is the k-th loudest peak of that frame, so peaks reorder or vanish between frames. Set <at>track</at> for stable identities: peaks are matched across frames (McAulay-Quatieri matching, within <at>track_delta</at> Hz), so each column holds one partial's trajectory -- new partials are born into the next free column, and a partial that vanishes zeroes out and frees its column after <at>track_hold</at> coast frames. Noise and window side-lobes can produce tiny false peaks right next to a strong peak; set <at>spacing</at> to prune them: a peak within spacing bins of a stronger kept peak is rejected as an artifact when it is also more than <at>spacing_db</at> below it (the hanning side-lobe floor is -31 dB, the default; 0 prunes on distance alone). Main-lobe widths: square 2, hanning and hamming 4, blackman 6 bins -- so a good spacing is 3 for hanning and 5 for blackman. Frequencies are computed from <at>samplerate</at> if set, otherwise from the current MSP sample rate (which matches the buffer_stft chain, since its resampling converts its input to the MSP rate)."};
+    MIN_DISCUSSION  {"The input is the 2-plane spectral matrix output by <o>mlmat.buffer_stft</o> (plane 0 and plane 1 hold either real and imaginary parts, or magnitudes and phases, according to the <at>input_polar</at> attribute). In <at>mode</at> peaks, the object finds the spectral peaks of each frame -- bins that are local maxima above the <at>threshold</at>, refined with parabolic interpolation for the true amplitude and frequency -- and outputs the strongest <at>max_peaks</at> of them as a 3-plane matrix: plane 0 amplitudes, plane 1 frequencies in Hz, plane 2 the analysis phases in radians at each peak's bin -- the complete (amplitude, frequency, phase) partial data that <o>mlmat.buffer_mqsynth</o> synthesizes from. In <at>mode</at> reassigned, peaks are detected the same way but their frequencies are computed from the STFT phase difference between consecutive frames (instantaneous frequency estimation), which gives exact sub-bin precision for stable sinusoids. Set <at>overlap</at> to match the STFT analysis overlap for correct results. For every-bin output with amplitudes and reassigned frequencies use <o>mlmat.spectral_reassign</o> instead. By default (<at>output</at> amplitudes) plane 0 holds true signal amplitudes, corrected with the coherent gain of the analysis <at>window</at> (set <at>window</at> to match mlmat.buffer_stft's window): a sinusoid of amplitude A reads as A regardless of fftsize and window. <at>output</at> magnitudes returns the raw windowed magnitudes of the analysis instead. <at>threshold</at> always gates on those raw magnitudes, regardless of <at>output</at>. Without tracking, the columns hold the per-frame amplitude ranking: column k is the k-th loudest peak of that frame, so peaks reorder or vanish between frames. Set <at>track</at> for stable identities: peaks are matched across frames (McAulay-Quatieri matching, within <at>track_delta</at> Hz), so each column holds one partial's trajectory -- new partials are born into the lowest-numbered free column, and a partial that vanishes zeroes out and frees its column after <at>track_hold</at> coast frames. Noise and window side-lobes can produce tiny false peaks right next to a strong peak; set <at>spacing</at> to prune them: a peak within spacing bins of a stronger kept peak is rejected as an artifact when it is also more than <at>spacing_db</at> below it (the hanning side-lobe floor is -31 dB, the default; 0 prunes on distance alone). Main-lobe widths: square 2, hanning and hamming 4, blackman 6 bins -- so a good spacing is 3 for hanning and 5 for blackman. Frequencies are computed from <at>samplerate</at> if set, otherwise from the current MSP sample rate (which matches the buffer_stft chain, since its resampling converts its input to the MSP rate)."};
 
     attribute<min::symbol> mode { this, "mode", "peaks",
         description {
@@ -43,7 +43,7 @@ public:
 
     attribute<min::symbol> output { this, "output", "amplitudes",
         description {
-            "Plane 0 output scaling: amplitudes (the default) corrects the raw magnitudes with the coherent gain of the analysis window, so a sinusoid of amplitude A reads as A; magnitudes returns the raw windowed magnitudes of the analysis. threshold always gates on the raw magnitudes either way."
+            "Plane 0 output scaling: amplitudes (the default) corrects the raw magnitudes with the coherent gain of the analysis window, so a sinusoid of amplitude A reads as A. magnitudes returns the raw windowed magnitudes of the analysis. threshold always gates on the raw magnitudes either way."
         },
         range {"magnitudes", "amplitudes"}
     };
@@ -64,7 +64,7 @@ public:
 
     attribute<bool> track { this, "track", false,
         description {
-            "If set, track partials across frames (McAulay-Quatieri matching). Each output column then holds one partial's trajectory: births take the next free column, deaths zero-fill after track_hold coast frames, instead of the per-frame amplitude ranking."
+            "If set, track partials across frames (McAulay-Quatieri matching). Each output column then holds one partial's trajectory: births take the lowest-numbered free column, deaths zero-fill after track_hold coast frames, instead of the per-frame amplitude ranking."
         }
     };
 
@@ -110,14 +110,14 @@ public:
 
     attribute<int, threadsafe::no, limit::clamp> max_peaks { this, "max_peaks", 16,
         description {
-            "Maximum number of peaks output per frame in peaks mode. Fewer peaks than this are zero-filled."
+            "Number of output columns: the maximum peaks per frame in peaks mode, or the tracked partial slots with <at>track</at>. Fewer are zero-filled."
         },
         range {1, 1024}
     };
 
     attribute<double> threshold { this, "threshold", -60.0,
         description {
-            "Minimum peak amplitude in dB in peaks mode. Bins below this are ignored."
+            "Minimum peak magnitude in dB: candidate bins below this are ignored, in both modes. Detection always gates on the raw analysis magnitudes regardless of <at>output</at>. The scale is the raw STFT magnitude (a full-scale sinusoid reads about fftsize over 4), so the -60 default sits far below most recordings' noise floors -- raise it to just under your material's quietest true partial, or the noise peaks flood the tracker's slots."
         },
         range {-120.0, 0.0}
     };

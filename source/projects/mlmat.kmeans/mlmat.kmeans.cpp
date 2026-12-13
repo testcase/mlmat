@@ -56,7 +56,7 @@ public:
     // kill_empty_clusters. this means object will not use the 3rd slower
     // approach.
     attribute<bool> allow_empty_clusters { this, "allow_empty_clusters", false,
-        description {"Allow empty clusters to be persist."}
+        description {"Allow empty clusters to persist; when off (the default), empty clusters are removed and their points reassigned."}
     };
     
     attribute<bool> reuse_centroids { this, "reuse_centroids", false,
@@ -83,7 +83,7 @@ public:
     
     attribute<int> seed { this, "seed", 0,
         description {
-            "Random seed if random basis being used. 0 indicates no seed."
+            "Random seed for cluster initialization. When 0, the seed is taken from the clock."
         }
     };
 

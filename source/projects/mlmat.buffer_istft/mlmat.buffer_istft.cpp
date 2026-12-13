@@ -41,7 +41,7 @@ void mlmat_notify(max::t_object* x, max::t_symbol *s, max::t_symbol *msg, void *
 class mlmat_buffer_istft : public object<mlmat_buffer_istft>, public matrix_operator<>
 {
 public:
-    MIN_DESCRIPTION    { "Run inverse STFT on a two plan input matrix and write to a buffer~" };
+    MIN_DESCRIPTION    { "Run the inverse STFT on a two-plane input matrix and write the audio to a buffer~." };
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "fft~, ifft~, pfft~, jit.fft" };
@@ -55,18 +55,18 @@ public:
     };
     
     attribute<int, threadsafe::no, limit::clamp> fftsize {this, "fftsize", 1024,
-        description {"Size of DFT ."},
+        description {"Size of the DFT the input spectral matrix carries. Must be a power of two; the input holds half as many bins, or the full fftsize with <at>full_spectrum</at>."},
         range {16, 65536} //what should max be?
     };
     
     attribute<int, threadsafe::no, limit::clamp> overlap {this, "overlap", 4,
-        description {"Overlap of windows."},
+        description {"Analysis overlap factor: the frame spacing of the input matrix is the fftsize divided by the overlap. Match the mlmat.buffer_stft that made the input."},
         range {1, 65536} //what should max be?
     };
     
     attribute<c74::min::symbol> window { this, "window", "hanning",
         description {
-            "FFT Window."
+            "Synthesis window. Match the analysis window used by mlmat.buffer_stft for correct resynthesis."
         },
         range{"square", "triangle", "hanning", "hamming", "blackman"}
     };
@@ -74,12 +74,12 @@ public:
     
     attribute<bool> full_spectrum { this, "full_spectrum", false,
         description {
-            "If set, output full spectrum."
+            "If set, the input matrix is a full spectrum (fftsize bins), as output by mlmat.buffer_stft with <at>full_spectrum</at>; otherwise the half spectrum."
     }};
     
     attribute<bool> input_polar { this, "input_polar", false,
         description {
-            "If set, output polar."
+            "If set, the input planes hold magnitudes and phases (as with mlmat.buffer_stft's <at>output_polar</at>); otherwise real and imaginary parts."
     }};
     
     attribute<min::symbol> initial_buffer { this, "initial_buffer", true,
@@ -118,6 +118,7 @@ public:
     }};
     
     min::message<> set {this, "set",
+        "Name of the buffer~ to write the resynthesized audio into. An optional first box argument sets it at instantiation.",
         MIN_FUNCTION {
             if (!m_buffer_reference)
                 m_buffer_reference = c74::max::buffer_ref_new(min::object_base::maxobj(), args[0]);
@@ -297,11 +298,11 @@ protected:
     
 private:
     
-    message<> buffer_update {this, "buffer_update",
-        MIN_FUNCTION {
+    void buffer_update()
+    {
             max::t_buffer_obj *buffer = max::buffer_ref_getobject(m_buffer_reference);
             if (!(buffer && m_buffer_reference)) {
-                return {};
+                return;
             }
             float *tab = buffer_locksamples(buffer);
             size_t b_frame_count = max::buffer_getframecount(buffer);
@@ -315,8 +316,8 @@ private:
                 max::buffer_setdirty(buffer);
             }
             max::buffer_unlocksamples(buffer);
-            return {};
-    }};
+            return;
+    }
     
     message<> maxclass_setup {this, "maxclass_setup", MIN_FUNCTION {
         c74::max::t_class* c = args[0];

@@ -56,7 +56,7 @@ public:
 
     attribute<min::symbol> phase_mode { this, "phase_mode", "locked",
         description {
-            "Phase handling. locked (the default) anchors the cubic phase interpolation on the matrix's analysis phases, exact for stable partials and transients. free ignores the anchors after each partial's first frame and accumulates the interpolated frequency, immune to unreliable anchors, the smoother mode for noisy content."
+            "Phase handling: locked (the default) anchors the cubic phase interpolation on the matrix's analysis phases, exact for stable partials and transients. free ignores the anchors after each partial's first frame and accumulates the interpolated frequency instead, the smoother mode for noisy content."
         },
         range {"locked", "free"}
     };
@@ -98,7 +98,7 @@ public:
 
     attribute<int, threadsafe::no, limit::clamp> bridge { this, "bridge", 0,
         description {
-            "Bridge tracking dropouts: dead runs of at most this many frames between live frames are crossed with amplitude and frequency interpolation and phase-continuous anchors, so the partial glides across the gap with no dip. 0 (the default) keeps every death and birth as a fade."
+            "Bridge tracking dropouts of at most this many frames with interpolated amplitude, frequency and phase-continuous anchors, so the partial glides across the gap with no dip. 0 (the default) keeps every death and birth as a fade."
         },
         range {0, 64}
     };
@@ -152,6 +152,7 @@ public:
     }};
 
     min::message<> set {this, "set",
+        "Name of the buffer~ to write the synthesized audio into. An optional first box argument sets it at instantiation.",
         MIN_FUNCTION {
             if (!m_buffer_reference)
                 m_buffer_reference = c74::max::buffer_ref_new(min::object_base::maxobj(), args[0]);
@@ -295,11 +296,11 @@ protected:
     min::symbol m_buffer_name;
 
 private:
-    message<> buffer_update {this, "buffer_update",
-        MIN_FUNCTION {
+    void buffer_update()
+    {
             max::t_buffer_obj *buffer = max::buffer_ref_getobject(m_buffer_reference);
             if (!(buffer && m_buffer_reference)) {
-                return {};
+                return;
             }
             float *tab = buffer_locksamples(buffer);
             size_t b_frame_count = max::buffer_getframecount(buffer);
@@ -313,8 +314,8 @@ private:
                 max::buffer_setdirty(buffer);
             }
             max::buffer_unlocksamples(buffer);
-            return {};
-    }};
+            return;
+    }
 
     message<> maxclass_setup {this, "maxclass_setup", MIN_FUNCTION {
         c74::max::t_class* c = args[0];

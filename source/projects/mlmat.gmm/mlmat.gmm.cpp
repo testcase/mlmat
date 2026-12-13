@@ -34,7 +34,7 @@ public:
     MIN_TAGS		{"ML"};
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.knn, mlmat.hmm, mlmat.linear_svm"};
-    MIN_DISCUSSION  {"In addition to being able to determine the probability that input comes from the learned distribution, this object has a number of features for generating data based ont the learned model. The <at>generate</at> message can be used to create N number of randomly generated observations based on the model. The <at>component</at> message can be used to generate N observations from a single component of the model. The <at>weights</at> message can be used to alter the relative weights of the components when generating random observations using the <at>weighted_generate</at> message."};
+    MIN_DISCUSSION  {"In addition to being able to determine the probability that input comes from the learned distribution, this object has a number of features for generating data based on the learned model. The <at>generate</at> message can be used to create N number of randomly generated observations based on the model. The <at>component</at> message can be used to generate N observations from a single component of the model. The <at>weights</at> message can be used to alter the relative weights of the components when generating random observations using the <at>weighted_generate</at> message."};
     
     attribute<bool> autoclear { this, "autoclear", false, 
     	description {"Clear training data from memory after the model has been trained."}
@@ -48,7 +48,7 @@ public:
     
     attribute<int> seed { this, "seed", 0,
         description {
-            "Random seed."
+            "Random seed for training and generation. When 0, the seed is taken from the clock."
         }
     };
     
@@ -74,7 +74,7 @@ public:
     
     attribute<bool> classify { this, "classify", false,
         description {
-            "Classify the given observations as being from an individual component in this GMM. This will output a matrix out fourth outlet"
+            "When set, classify each input point to its most likely component, output as a label matrix from the fourth outlet"
         }
     };
     
@@ -100,7 +100,7 @@ public:
     
     attribute<int> max_iterations { this, "max_iterations", 250,
         description {
-            "Maximum number of iterations of EM algorithm (passing 0 will run until convergence)."
+            "Maximum number of EM iterations."
         },
         setter { MIN_FUNCTION {
             int value = args[0];
@@ -167,7 +167,7 @@ public:
         }
     };
     
-    message<> weights { this, "weights", "weights for gaussians",
+    message<> weights { this, "weights", "A list of relative component weights used by the weighted_generate message; the count must equal the @gaussians count. Send with no arguments to reset to uniform.",
         MIN_FUNCTION {
             // if just weights reset weights to default
             if(args.size() == 0) {
@@ -201,7 +201,7 @@ public:
         }
     };
 
-    message<> train { this, "train", "Train model.",
+    message<> train { this, "train", "Train model. An optional argument sets the number of trials, overriding the @trials count. After training, the log-likelihood of the training data is output from the dumpout outlet.",
         MIN_FUNCTION {
             long trial_count = trials;
 
@@ -331,7 +331,7 @@ public:
             object_method(genmatrix,_jit_sym_lock,genmatrix_savelock);
             return {};
         },
-        "Generate points based on distribution and weighted by <at>weights</at>.",
+        "Generate N observations drawn across components according to the weights message's weights.",
         message_type::usurp_low
     };
 
@@ -395,7 +395,7 @@ public:
             object_method(genmatrix,_jit_sym_lock,genmatrix_savelock);
             return {};
         },
-        "Generate points based on distribution.",
+        "Generate N random observations from the model (N defaults to 1), output from the leftmost outlet.",
         message_type::usurp_low
     };
     
@@ -479,7 +479,7 @@ public:
             object_method(genmatrix,_jit_sym_lock,genmatrix_savelock);
             return {};
         },
-        "Generate points using specified component of the GMM.",
+        "Generate N observations from component k: component k N (the component index is clamped to the model's range).",
         message_type::usurp_low
     };
     

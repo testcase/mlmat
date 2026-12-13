@@ -29,11 +29,11 @@ public:
     MIN_RELATED		{"mlmat.kmeans, mlmat.mean_shift"};
 
     attribute<int> rows { this, "rows", 8,
-    	description {"The number of rows in map."}
+    	description {"The number of rows in the map."}
     };
     
     attribute<int> cols { this, "cols", 8,
-    	description {"The number of columns in map."}
+    	description {"The number of columns in the map."}
     };
     
     attribute<int> epochs { this, "epochs", 1,
@@ -42,19 +42,21 @@ public:
     };
     
     attribute<double> learning_rate { this, "learning_rate", .01,
-    	description {"Learning rate when not in <at>batch_mode</at>."}
+    	description {"Learning rate when not using <at>batch_process</at>."}
     };
     
     attribute<bool> batch_process { this, "batch_process", false,
-    	description {"Will use batch variant of som algorithm."}
+    	description {"Will use the batch variant of the SOM algorithm."}
     };
     
-    attribute<bool> autoclear { this, "autoclear", false};
-    attribute<bool> autotrain { this, "autotrain", false};
+    attribute<bool> autoclear { this, "autoclear", false,
+        description {"Clear the training data after training."}};
+    attribute<bool> autotrain { this, "autotrain", false,
+        description {"When set, retrain the map automatically each time a new training matrix arrives in the inlet."}};
     
     attribute<c74::min::symbol> initialization { this, "initialization", "uniform",
         range { "uniform", "gaussian", "sample" },
-        description {"Set how initialization of SOM is performed. uniform uses uniform random between 0-1, gaussian uses a guassian random distribution and sample will use randomly sampled values from the input matrix."}
+        description {"Set how initialization of SOM is performed. uniform uses uniform random between 0-1, gaussian uses a gaussian random distribution and sample will use randomly sampled values from the input matrix."}
     };
 
     attribute<int> seed { this, "seed", 0,
@@ -147,7 +149,7 @@ public:
         }
     };
     
-    message<> bang { this, "bang", "bang.",
+    message<> bang { this, "bang", "Output the current map from the left outlet.",
         MIN_FUNCTION {
             void *o,*p;
             t_atom a;
@@ -173,7 +175,7 @@ public:
 
 
     // respond to the bang message to do something
-    message<> train { this, "train", "train.",
+    message<> train { this, "train", "Train the map on the accumulated training data. An optional argument sets the number of epochs, overriding the @epochs count.",
         MIN_FUNCTION {
             void *o,*p;
             t_atom a;

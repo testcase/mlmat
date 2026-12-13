@@ -77,7 +77,7 @@ public:
     
     attribute<int> maximum_depth { this, "maximum_depth", 0,
         description {
-            "Maximum depth of the tree.(0 means no limit). "
+            "Maximum depth of the tree (0 means no limit)."
         },
         title {
             "Maximum Depth"
@@ -98,7 +98,7 @@ public:
     };
     
     
-    message<> train {this, "train", "Train model.",
+    message<> train {this, "train", "Train model. After training, the accuracy on the training data is output from the dumpout outlet.",
         MIN_FUNCTION {
             size_t numClasses = 0;
             arma::Row<size_t> predictions;
@@ -210,7 +210,7 @@ public:
         },
     };
     
-    message<> clear { this, "clear", "clear model.",
+    message<> clear { this, "clear", "Clear the accumulated data, labels and the model.",
         MIN_FUNCTION {
             m_model.model.reset();
             m_data.reset();

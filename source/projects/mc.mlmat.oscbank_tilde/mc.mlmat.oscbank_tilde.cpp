@@ -62,7 +62,7 @@ public:
 
     attribute<bool> replicate { this, "replicate", true,
         description {
-            "If set (the default), input channels are repeated cyclically to fill all generators: generator k takes its position from channel k modulo the input channel count, so a single-channel input drives all generators at the same position. If 0, each generator uses its corresponding input channel; generators beyond the input channels are silent."
+            "If set (the default), input channels are repeated cyclically to fill all generators, so a single-channel input drives every generator at the same position. Generator k reads channel k modulo the input channel count. If 0, each generator uses its corresponding input channel; generators beyond the input channels are silent."
         }
     };
 
@@ -79,6 +79,7 @@ public:
 
 
     message<> jit_matrix { this, "jit_matrix",
+        "Receive the analysis matrix: 2-plane (amplitudes, frequencies) or 3-plane (with phases, which are ignored -- the oscillators free-run). Each matrix column becomes one generator.",
         MIN_FUNCTION {
             if (!args.empty()) {
                 const auto err = m_engine.matrix_input(static_cast<max::t_symbol*>(args[0]),
@@ -92,6 +93,7 @@ public:
 
 
     message<> copybuf { this, "copybuf",
+        "Replace the oscillator bank's sine wavetable with the contents of the named buffer~ (the ioscbank~ convention).",
         MIN_FUNCTION {
             const auto err = m_engine.copybuf(args, min::object_base::maxobj());
             if (!err.empty())

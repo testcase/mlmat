@@ -18,15 +18,15 @@ void mlmat_outputmatrix(max_jit_wrapper *x);
 
 class mlmat_load : public mlmat_object<mlmat_load> {
 public:
-    MIN_DESCRIPTION	{"Load data from file. Can load a number of file formats including CSV , TSV, PGM, and ARFF."};
+    MIN_DESCRIPTION	{"Load data from file. Can load a number of file formats including CSV, TSV, PGM, and ARFF."};
     MIN_TAGS		{"ML"};
-    MIN_AUTHOR		{"Cycling '74"};
+    MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"jit.matrix"};
     MIN_DISCUSSION  {"There are a number of file formats supported. These include:\n csv (comma-separated values), denoted by .csv or .txt\n tsv (tab-separated values), denoted by .tsv, .csv, or .txt\n ASCII (raw ASCII, with space-separated values), denoted by .txt\n Armadillo ASCII (Armadillo's text format with a header), denoted by .txt\n PGM, denoted by .pgm\n PPM, denoted by .ppm\n Armadillo binary, denoted by .bin\n Raw binary, denoted by .bin (note: this will be loaded as one-dimensional data, which is likely not what is desired.)\n ARFF, denoted by .arff.\n"};
     
     attribute<min::symbol> file {this, "file", k_sym__empty,
         description {
-            "File"
+            "When set, load the data file immediately."
         },
         setter { MIN_FUNCTION {
             if(args[0] != k_sym__empty) {
@@ -40,7 +40,7 @@ public:
         description { "If true, transpose the matrix after loading." }
     };
 
-    message<> read { this, "read", "data file to read",
+    message<> read { this, "read", "Read a data file; with no filename argument a file dialog is shown.",
         MIN_FUNCTION {
             load_file(args);
             return {};

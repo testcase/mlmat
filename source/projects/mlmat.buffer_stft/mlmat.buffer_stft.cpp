@@ -51,18 +51,18 @@ public:
     };
 
     attribute<int, threadsafe::no, limit::clamp> fftsize {this, "fftsize", 1024,
-        description {"Size of DFT ."},
+        description {"Size of the analysis DFT in samples. Must be a power of two; the output carries half as many bins, or the full fftsize with <at>full_spectrum</at>."},
         range {16, 65536} //what should max be?
     };
     
     attribute<int, threadsafe::no, limit::clamp> overlap {this, "overlap", 4,
-        description {"Overlap of windows."},
+        description {"Analysis overlap factor: the hop between output frames is the fftsize divided by the overlap. Match the resynthesis objects (mlmat.buffer_istft, mlmat.buffer_griffinlim) and keep it at or below the fftsize."},
         range {1, 65536} //what should max be?
     };
 
     attribute<min::symbol> window { this, "window", "hanning",
         description {
-            "FFT Window."
+            "Analysis window applied to each segment. Match the window used by mlmat.buffer_istft for correct resynthesis."
         },
         range{"square", "triangle", "hanning", "hamming", "blackman"}
     };
@@ -70,13 +70,13 @@ public:
     
     attribute<bool> full_spectrum { this, "full_spectrum", false,
         description {
-            "If set, output full spectrum."
+            "If set, output all fftsize bins instead of the default half spectrum."
         }
     };
     
     attribute<bool> output_polar { this, "output_polar", false,
         description {
-            "If set, output polar."
+            "If set, the output planes hold magnitudes and phases instead of real and imaginary parts."
         }
     };
 
@@ -88,7 +88,7 @@ public:
 
     attribute<bool> resample { this, "resample", true,
         description {
-            "If set, resample the buffer~ contents to match the current Max sample rate when the buffer~ reports a different one (for example when a loaded file's sample rate differs from the Max sample rate), so the transform output is pitch-correct at the Max rate."
+            "If set, resample the buffer~ contents to the current Max sample rate when the buffer~ reports a different one, so the transform output is pitch-correct at the Max rate. This matters when a loaded file's sample rate differs from Max's."
         }
     };
     
@@ -124,6 +124,7 @@ public:
         }};
     
     min::message<> set {this, "set",
+        "Name of the buffer~ to analyze. An optional first box argument sets it at instantiation.",
         MIN_FUNCTION {
             if (!m_buffer_reference)
                 m_buffer_reference = c74::max::buffer_ref_new(min::object_base::maxobj(), args[0]);

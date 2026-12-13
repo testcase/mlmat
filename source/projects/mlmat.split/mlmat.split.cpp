@@ -19,20 +19,20 @@ void max_jit_mlmat_mproc(max_jit_wrapper *x, void *mop);
 
 class mlmat_split : public mlmat_object<mlmat_split> {
 public:
-    MIN_DESCRIPTION	{"Splits data into testing and training."};
+    MIN_DESCRIPTION	{"Splits data into training and testing sets."};
     MIN_TAGS		{"ML"};
     MIN_AUTHOR		{"Todd Ingalls"};
     MIN_RELATED		{"mlmat.scaling"};
     
     attribute<int> seed { this, "seed", 0,
         description {
-            "Random seed if random basis being used. 0 indicates no seed."
+            "Random seed for the shuffle: the same seed always produces the same split. When 0, the seed is taken from the clock."
         }
     };
     
     attribute<bool> use_labels { this, "use_labels", false,
             description {
-               "If labels are expected. "
+               "When set, a single-plane labels matrix is expected in the right inlet, and split train/test label matrices are output from outlets 3 and 4."
         }
     };
     
@@ -94,6 +94,13 @@ public:
             auto out_test_labels_savelock = object_method(out_test_labels, _jit_sym_lock, 1);
         
             object_method(in_labels_matrix, _jit_sym_getinfo, &in_labels_info);
+            
+            if (seed != 0) {
+               mlpack::RandomSeed((size_t) seed);
+            } else {
+                mlpack::RandomSeed((size_t) std::time(NULL));
+            }
+
             
             try {
                 check_mode(in_labels_info, mode, "split");

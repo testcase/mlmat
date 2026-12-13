@@ -29,7 +29,22 @@ public:
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED        { "mlmat.oscbank~, mlmat.spectral_reassign, mc.ioscbank~, peek~" };
-    MIN_DISCUSSION  {"The left (signal) inlet receives scan positions: 0 to 1 maps to analysis frames 0 to (frames-1). The right (message) inlet receives the matrix as a jit_matrix message. The first argument is the number of MC outlets (each exposing one plane of the matrix); an optional second argument is a plane offset (so argument 2 1 creates two outlets reading planes 1 and 2). Matrix row r maps to output channel r on each outlet: rows above <at>chans</at> are truncated, rows below are zero-padded. Matrices may be char, long, float32 or float64; values are scanned in their native format, so char matrices arrive as 0 to 255 and long matrices as their full integer values. The signal input accepts multichannel signals: each input channel provides the scan position for its corresponding ROW, so every row can scan through the frames at its own rate. With <at>replicate</at> set (the default), fewer input channels than rows are repeated cyclically, so a single-channel input drives all rows at the same position (the common case). With <at>replicate</at> off, only the rows with a corresponding input channel scan; the remaining rows output zero. <at>interp</at> selects cross-frame interpolation."};
+    // the instantiation arguments, declared for the reference
+    // page's ARGUMENTS section (passive documentation: this class
+    // defines a custom constructor that parses the box arguments
+    // itself -- the outlet count and the plane offset)
+    argument<long> arg_outlets { this, "outlets",
+        description {
+            "The number of MC outlets, each exposing one plane of the matrix. An optional second argument is a plane offset: argument 2 1 creates two outlets reading planes 1 and 2."
+        }
+    };
+    argument<long> arg_planeoffset { this, "planeoffset",
+        description {
+            "The plane offset: the first plane each outlet reads."
+        }
+    };
+
+    MIN_DISCUSSION  {"The left (signal) inlet receives scan positions: 0 to 1 maps to analysis frames 0 to (frames-1). The right (message) inlet receives the matrix as a jit_matrix message. The first argument is the number of MC outlets (each exposing one plane of the matrix); an optional second argument is a plane offset (so argument 2 1 creates two outlets reading planes 1 and 2). Matrix row r maps to output channel r on each outlet: rows above <at>chans</at> are truncated, rows below are zero-padded. Matrices may be char, long, float32 or float64; values are scanned in their native format, so char matrices arrive as 0 to 255 and long matrices as their full integer values. The signal input accepts multichannel signals: each input channel provides the scan position for its corresponding ROW, so every row can scan through the frames at its own rate -- with more than one input channel the positions are sampled at 32-sample block boundaries and held across each block, while a single-channel input is read per-sample. With <at>replicate</at> set (the default), fewer input channels than rows are repeated cyclically, so a single-channel input drives all rows at the same position (the common case). With <at>replicate</at> off, only the rows with a corresponding input channel scan; the remaining rows output zero. <at>interp</at> selects cross-frame interpolation."};
 
     // --- attributes (XML-safe descriptions) ---
     attribute<int, threadsafe::no, limit::clamp> chans { this, "chans", 16,
@@ -48,14 +63,14 @@ public:
 
     attribute<min::symbol> interp { this, "interp", "linear",
         description {
-            "Cross-frame interpolation: linear (the default) interpolates between adjacent frames at the fractional position; none holds the nearest frame."
+            "Cross-frame interpolation: linear (the default) interpolates between adjacent frames at the fractional position; none steps between frames, holding the frame at or below the scan position."
         },
         range {"linear", "none"}
     };
 
     attribute<bool> replicate { this, "replicate", true,
         description {
-            "If set (the default), input channels are repeated cyclically to fill all rows: row k takes its scan position from channel k modulo the input channel count, so a single-channel input drives all rows at the same position. If 0, each row uses its corresponding input channel; rows beyond the input channels output zero."
+            "If set (the default), input channels are repeated cyclically to fill all rows, so a single-channel input drives every row at the same position. Row k reads channel k modulo the input channel count. If 0, each row uses its corresponding input channel; rows beyond the input channels output zero."
         }
     };
 

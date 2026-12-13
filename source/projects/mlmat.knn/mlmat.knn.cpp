@@ -38,7 +38,7 @@ public:
     MIN_DESCRIPTION	    {"K-nearest neighbor search. An implementation of k-nearest-neighbor search using single-tree and dual-tree algorithms. Given a set of reference points and query points, this can find the k nearest neighbors in the reference set of each query point using trees; trees that are built can be saved for future use."};
     MIN_TAGS		    {"ML"};
     MIN_AUTHOR		    {"Todd Ingalls"};
-    MIN_RELATED		    {"mlmat.kfn, mlmat.svm"};
+    MIN_RELATED		    {"mlmat.kfn, mlmat.linear_svm"};
 
     attribute<int> neighbors { this, "neighbors", 1,
         description {
@@ -56,7 +56,7 @@ public:
 
     attribute<double> epsilon { this, "epsilon", 0.,
         description {
-            "If specified, will search with given relative error."
+            "Relative error bound for the search, 0 to 1; 0 gives exact results."
         },
         title {
             "Relative Error."
@@ -73,21 +73,21 @@ public:
     
     attribute<min::symbol> tree_type { this, "tree_type", "kd",
         description {
-            "Type of tree to use"
+            "The search tree type: kd, ball, cover, r or r-star (accuracy and speed trade-offs)."
         },
         range {"kd", "vp", "rp", "max-rp", "ub", "cover", "r", "r-star", "x", "ball", "hilbert-r", "r-plus", "r-plus-plus", "spill", "oct"}
     };
     
     attribute<min::symbol> algorithm { this, "algorithm", "dual_tree",
         description {
-            "Type of neighbor search"
+            "The neighbor search strategy: naive is brute-force, single_tree and dual_tree trade speed for accuracy, greedy_single_tree is fastest."
         },
         range {"naive", "single_tree", "dual_tree", "greedy"}
     };
     
     attribute<int> leaf_size { this, "leaf_size", 20,
         description {
-            "Leaf size for tree building must be positive. Used for kd-trees, vp trees, random projection trees, UB trees, R trees, R* trees, X trees, Hilbert R trees, R+ trees, R++ trees, spill trees, and octrees."
+            "Leaf size for tree building (must be positive). Used for kd-trees, vp trees, random projection trees, UB trees, R trees, R* trees, X trees, Hilbert R trees, R+ trees, R++ trees, spill trees, and octrees."
         },
         setter { MIN_FUNCTION {
             double value = args[0];
@@ -128,7 +128,7 @@ public:
     
     attribute<int> seed { this, "seed", 0,
         description {
-            "Random seed if random basis being used. 0 indicates no seed."
+            "Random seed for tree building and the @random_basis option. When 0, the seed is taken from the clock."
         }
     };
     
