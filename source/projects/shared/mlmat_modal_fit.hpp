@@ -280,7 +280,8 @@ inline std::vector<fit_track_t> fit_partial_tracks(
 // against the recording (the validation mode).
 
 enum class match_family {
-    bar, beam, string, rod, tube_open, tube_stopped
+    bar, beam, string, rod, tube_open, tube_stopped,
+    membrane, plate, circular
 };
 
 /// the family's name ("bar", ..., "tube"; the stopped tube is
@@ -294,6 +295,9 @@ inline const char* family_name(match_family f)
         case match_family::rod: return "rod";
         case match_family::tube_open: return "tube";
         case match_family::tube_stopped: return "tube (stopped)";
+        case match_family::membrane: return "membrane";
+        case match_family::plate: return "plate";
+        case match_family::circular: return "circular";
     }
     return "?";
 }
@@ -307,6 +311,9 @@ inline bool family_from_name(const std::string& s, match_family& out)
     if (s == "string") { out = match_family::string; return true; }
     if (s == "rod") { out = match_family::rod; return true; }
     if (s == "tube") { out = match_family::tube_open; return true; }
+    if (s == "membrane") { out = match_family::membrane; return true; }
+    if (s == "plate") { out = match_family::plate; return true; }
+    if (s == "circular") { out = match_family::circular; return true; }
     return false;
 }
 
@@ -349,8 +356,84 @@ inline double euler_beta(bool free_free, size_t n)
     return b;
 }
 
-/// the frequency ladder as ratios f_n / f_1, n modes
-inline std::vector<double> family_ladder(match_family fam, size_t n)
+/// the circular drum head's Bessel zeros beta_mn: the n-th zero of
+/// J_m, m = 0..7, n = 1..5 (40 lattice points -- enough for any
+/// drum-head fit; max_modes beyond the table leaves the extra
+/// partials unclaimed). the tabulated values carry 6 decimals --
+/// relative precision far under the match tolerance
+inline double bessel_zero(long m, long n)
+{
+    static const double z[8][5] = {
+        { 2.404826, 5.520078, 8.653728, 11.791534, 14.930917 },
+        { 3.831706, 7.015587, 10.173468, 13.323689, 16.470630 },
+        { 5.135622, 8.417244, 11.619841, 14.795952, 17.959819 },
+        { 6.380162, 9.761023, 13.015201, 16.223466, 19.409416 },
+        { 7.588342, 11.064709, 14.372537, 17.615970, 20.826933 },
+        { 8.771484, 12.338604, 15.700174, 18.980133, 22.217900 },
+        { 9.936110, 13.589290, 17.009021, 20.320789, 23.586018 },
+        { 11.086399, 14.821269, 18.287582, 21.641541, 24.934915 },
+    };
+    if (m < 0 || m > 7 || n < 1 || n > 5)
+        return 0.0;
+    return z[m][n - 1];
+}
+
+/// the 2d families' mode lattices as ratios to the lowest mode.
+/// aspect = height/width <= 1 (the fitted parameter alongside the
+/// scale). membrane: f_mn/f_11 = sqrt(m^2 + (aspect n)^2) /
+/// sqrt(1 + aspect^2); plate: (m^2 + aspect^2 n^2) / (1 + aspect^2)
+/// (LINEAR in m^2 -- the bending stiffness); circular: the Bessel
+/// ratios beta_mn / beta_01 (aspect unused). the (m, n) lattice is
+/// generated, sorted ascending, NEAR-DEGENERATE entries deduped
+/// (a square's (m,n)/(n,m) pairs), capped at n entries
+inline std::vector<double> family_ladder_2d(match_family fam, double aspect,
+                                            size_t n)
+{
+    std::vector<double> q;
+    aspect = std::max(0.05, std::min(1.0, aspect));
+    if (fam == match_family::circular) {
+        for (long m = 0; m <= 7; ++m)
+            for (long j = 1; j <= 5; ++j) {
+                const double b = bessel_zero(m, j);
+                if (b > 0.0)
+                    q.push_back(b / bessel_zero(0, 1));
+            }
+    } else if (fam == match_family::membrane) {
+        const double f11 = std::sqrt(1.0 + aspect * aspect);
+        const long M = 12;
+        for (long m = 1; m <= M; ++m)
+            for (long j = 1; j <= M; ++j)
+                q.push_back(std::sqrt(static_cast<double>(m * m)
+                    + aspect * aspect * static_cast<double>(j * j)) / f11);
+    } else {   // plate
+        const double f11 = 1.0 + aspect * aspect;
+        const long M = 12;
+        for (long m = 1; m <= M; ++m)
+            for (long j = 1; j <= M; ++j)
+                q.push_back((static_cast<double>(m * m)
+                    + aspect * aspect * static_cast<double>(j * j)) / f11);
+    }
+    std::sort(q.begin(), q.end());
+    // dedupe near-degenerates (relative 1e-9): a square membrane's
+    // (m,n)/(n,m) pairs are ONE frequency
+    std::vector<double> out;
+    out.reserve(q.size());
+    for (double v : q) {
+        if (out.empty() || v > out.back() * (1.0 + 1.0e-9))
+            out.push_back(v);
+        if (out.size() >= n)
+            break;
+    }
+    if (out.size() > n)
+        out.resize(n);
+    return out;
+}
+
+/// the frequency ladder as ratios f_n / f_1, n modes. the 2d
+/// families take the aspect (default 1 -- the square; the object
+/// passes the fitted/pinned aspect)
+inline std::vector<double> family_ladder(match_family fam, size_t n,
+                                         double aspect = 1.0)
 {
     std::vector<double> q;
     q.reserve(n);
@@ -375,9 +458,14 @@ inline std::vector<double> family_ladder(match_family fam, size_t n)
             }
             break;
         }
+        case match_family::membrane:
+        case match_family::plate:
+        case match_family::circular:
+            return family_ladder_2d(fam, aspect, n);
     }
     return q;
 }
+
 
 /// a family's physical parameterization: the canonical defaults
 /// (the physics structs') with optional PINs (from the inbound
@@ -404,6 +492,18 @@ struct structure_params_t {
     double radius = 0.01;
     double temperature = 20.0;
     bool temperature_pinned = false;
+    // the 2d families: membrane / plate (a rectangle -- width is
+    // the LONGER side by convention, the fitted aspect height/
+    // width <= 1) and circular (radius reuses the tube's key --
+    // per-family canonical, like "length")
+    double width = 0.5;
+    bool width_pinned = false;
+    bool radius_pinned = false;   ///< circular (the tube shares the
+                                  ///< field but never pins it)
+    double height = 0.3;
+    bool height_pinned = false;
+    double thickness = 0.003;    ///< plate (the decompose's canonical)
+    double poisson = 0.3;
     // pinned damping (from the inbound dictionary): negative =
     /// FIT by the least squares; >= 0 = use this value and skip
     /// the fit (the round-trip contract: a dump fed back pins
@@ -412,6 +512,21 @@ struct structure_params_t {
     double dampalpha_pct = -1.0;
     double dampbeta_pct = -1.0;
 };
+
+/// the fitted aspect from the physical params (the forward decl
+/// sits above family_ladder): the membrane's height/width, the
+/// plate's (height/width)^2 (its ladder is linear in m^2), the
+/// circular's 1 (a single scalar ladder)
+inline double family_aspect(match_family fam, const structure_params_t& p)
+{
+    double a = p.width, b = p.height;
+    if (b > a)
+        std::swap(a, b);   // the width is the longer side
+    double r = (a > 0.0) ? b / a : 1.0;
+    if (fam == match_family::circular)
+        r = 1.0;
+    return std::max(0.05, std::min(1.0, r));
+}
 
 /// the pair whose pins decide the fit: (free, partner). fully
 /// pinned = an evaluation (no search). the canonical default of
@@ -430,6 +545,16 @@ inline bool family_fully_pinned(match_family fam, const structure_params_t& p)
         case match_family::tube_open:
         case match_family::tube_stopped:
             return p.length_pinned && p.temperature_pinned;
+        case match_family::membrane:
+        case match_family::plate:
+            // the three the back-solve consumes: width + height
+            // fix the aspect, tension (membrane) / youngs (plate)
+            // fixes the scale
+            return (p.width_pinned && p.height_pinned && p.tension_pinned)
+                || (fam == match_family::plate && p.width_pinned
+                    && p.height_pinned && p.youngs_pinned);
+        case match_family::circular:
+            return p.radius_pinned && p.tension_pinned;
     }
     return false;
 }
@@ -462,13 +587,38 @@ inline double evaluate_f1(match_family fam, const structure_params_t& p)
             const double c = 331.3 + 0.606 * p.temperature;
             return c / (4.0 * p.tube_length);
         }
+        case match_family::membrane: {
+            // f_11 = sqrt(fa^2 + fb^2), fa = sqrt(T/sigma)/(2a)
+            const double cs = std::sqrt(p.tension / std::max(p.density, 1e-12));
+            const double fa = cs / (2.0 * std::max(p.width, 1e-12));
+            const double fb = cs / (2.0 * std::max(p.height, 1e-12));
+            return std::sqrt(fa * fa + fb * fb);
+        }
+        case match_family::plate: {
+            // f_mn = m^2 fa + n^2 fb, fa = c/a^2, c = (pi/2) sqrt(D/rho h)
+            const double nu = std::max(0.0, std::min(0.49, p.poisson));
+            const double D = p.youngs * std::pow(p.thickness, 3.0)
+                / (12.0 * (1.0 - nu * nu));
+            const double c = (3.14159265358979323846 / 2.0)
+                * std::sqrt(D / std::max(p.density * p.thickness, 1e-12));
+            const double fa = c / (p.width * p.width);
+            const double fb = c / (p.height * p.height);
+            return fa + fb;
+        }
+        case match_family::circular: {
+            // f_01 = beta_01 sqrt(T/sigma) / (2 pi R)
+            const double cs = std::sqrt(p.tension / std::max(p.density, 1e-12));
+            return bessel_zero(0, 1) * cs
+                / (2.0 * 3.14159265358979323846 * std::max(p.radius, 1e-12));
+        }
     }
     return 0.0;
 }
 
 /// back-solve the free parameter from f1 (the search already
 /// ran). mutates params in place
-inline void backsolve_from_f1(match_family fam, structure_params_t& p, double f1)
+inline void backsolve_from_f1(match_family fam, structure_params_t& p, double f1,
+                              double aspect = 1.0)
 {
     const double pi = 3.14159265358979323846;
     switch (fam) {
@@ -511,6 +661,51 @@ inline void backsolve_from_f1(match_family fam, structure_params_t& p, double f1
                 const double c = p.tube_length * f1 * (stopped ? 4.0 : 2.0);
                 p.temperature = (c - 331.3) / 0.606;
             }
+            break;
+        }
+        case match_family::membrane: {
+            // the aspect rho = A/B = height/width (A the WIDTH
+            // side's scale, B the HEIGHT side's -- B the bigger on
+            // a wide membrane). f_11 = sqrt(A^2 + B^2) =
+            // B sqrt(1+rho^2), so B = f1 / sqrt(1+rho^2) and
+            // c = 2 height B -> the tension (the FIRST CUT took
+            // the scale from the WIDTH side and the round trip
+            // through evaluate_f1 came back 285 for a 190 fit --
+            // the scratch debug caught it)
+            const double rho = std::max(0.05, std::min(1.0, aspect));
+            const double B = f1 / std::sqrt(1.0 + rho * rho);
+            if (p.height_pinned && !p.width_pinned)
+                p.width = p.height / rho;   // width the longer side
+            else if (!p.height_pinned)
+                p.height = p.width * rho;
+            const double sigma = std::max(p.density, 1e-12);
+            p.tension = sigma * std::pow(2.0 * p.height * B, 2.0);
+            break;
+        }
+        case match_family::plate: {
+            // fa = f1 / (1+rho^2)... no: the plate's ladder
+            // parameter IS h/w (the lattice squares it internally:
+            // f_mn/fa = m^2 + rho^2 n^2). f_11 = fa(1+rho^2),
+            // c = fa width^2 -> youngs from D = E h^3 / 12(1-nu^2)
+            const double rho = std::max(0.05, std::min(1.0, aspect));
+            const double B = f1 / (1.0 + rho * rho);   // the height side
+            if (p.height_pinned && !p.width_pinned)
+                p.width = p.height / rho;
+            else if (!p.height_pinned)
+                p.height = p.width * rho;
+            const double nu = std::max(0.0, std::min(0.49, p.poisson));
+            const double c = B * p.height * p.height;
+            const double Drh = std::pow(2.0 * c
+                / 3.14159265358979323846, 2.0);   // D/(rho h)
+            p.youngs = Drh * p.density * p.thickness * 12.0 * (1.0 - nu * nu)
+                / std::pow(p.thickness, 3.0);
+            break;
+        }
+        case match_family::circular: {
+            const double sigma = std::max(p.density, 1e-12);
+            const double cs = 2.0 * 3.14159265358979323846 * p.radius * f1
+                / bessel_zero(0, 1);
+            p.tension = sigma * cs * cs;
             break;
         }
     }
@@ -631,29 +826,28 @@ inline match_result_t fit_structure(match_family fam,
     if (fitted_idx.empty())
         return res;
 
-    const std::vector<double> ladder = family_ladder(fam,
-        static_cast<size_t>(std::max(2L, cfg.max_modes)));
     // the distance cap: beyond the match tolerance, a partial
     // is simply unexplained (equal weight for every miss)
     const double dist_cap = std::pow(
         std::log(1.0 + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
+    const size_t lad_n = static_cast<size_t>(std::max(2L, cfg.max_modes));
 
-    // the fundamental: fully pinned = evaluation; otherwise a
-    // log grid over the plausible range (the lowest measured
-    // partial could be any ladder mode up to the cap) with a
-    // golden-section refinement on the best cell
-    if (family_fully_pinned(fam, res.params)) {
-        res.evaluated = true;
-        res.f1 = evaluate_f1(fam, res.params);
-    } else {
-        const double lo = fmin / ladder.back();
-        const double hi = fmin;
+    // the SCALE search over one ladder: a log grid over the
+    // plausible f1 range (the lowest measured partial could be
+    // any ladder mode up to the cap) with a golden-section
+    // refinement on the best cell. shared by every family --
+    // the 2d families call it once per ASPECT candidate
+    const double lo_f = fmin;
+    auto search_scale = [&](const std::vector<double>& lad)
+            -> std::pair<double, double> {
+        const double lo = lo_f / lad.back();
+        const double hi = lo_f;
         const long grid = 240;
         double best_s = 1.0e30, best_f1 = lo;
         for (long i = 0; i <= grid; ++i) {
             const double f1 = std::exp(std::log(lo)
                 + (std::log(hi) - std::log(lo)) * static_cast<double>(i) / grid);
-            const double s = ladder_score(f1, ladder, rows, fitted_idx, dist_cap);
+            const double s = ladder_score(f1, lad, rows, fitted_idx, dist_cap);
             if (s < best_s) {
                 best_s = s;
                 best_f1 = f1;
@@ -668,26 +862,105 @@ inline match_result_t fit_structure(match_family fam,
         const double invphi = (std::sqrt(5.0) - 1.0) / 2.0;
         double c = b - invphi * (b - a);
         double d = a + invphi * (b - a);
-        double sc = ladder_score(std::exp(c), ladder, rows, fitted_idx, dist_cap);
-        double sd = ladder_score(std::exp(d), ladder, rows, fitted_idx, dist_cap);
+        double sc = ladder_score(std::exp(c), lad, rows, fitted_idx, dist_cap);
+        double sd = ladder_score(std::exp(d), lad, rows, fitted_idx, dist_cap);
         for (int it = 0; it < 40; ++it) {
             if (sc < sd) {
                 b = d;
                 d = c;
                 sd = sc;
                 c = b - invphi * (b - a);
-                sc = ladder_score(std::exp(c), ladder, rows, fitted_idx, dist_cap);
+                sc = ladder_score(std::exp(c), lad, rows, fitted_idx, dist_cap);
             } else {
                 a = c;
                 c = d;
                 sc = sd;
                 d = a + invphi * (b - a);
-                sd = ladder_score(std::exp(d), ladder, rows, fitted_idx, dist_cap);
+                sd = ladder_score(std::exp(d), lad, rows, fitted_idx, dist_cap);
             }
         }
-        res.f1 = std::exp((a + b) / 2.0);
-        backsolve_from_f1(fam, res.params, res.f1);
+        return { std::exp((a + b) / 2), best_s };
+    };
+
+    // the winning ladder + the fitted aspect (the 2d families'
+    // second parameter; 1 for the line families)
+    std::vector<double> ladder;
+    double aspect = 1.0;
+
+    if (family_fully_pinned(fam, res.params)) {
+        res.evaluated = true;
+        aspect = family_aspect(fam, res.params);
+        ladder = family_ladder(fam, lad_n, aspect);
+        res.f1 = evaluate_f1(fam, res.params);
+    } else if (fam == match_family::membrane || fam == match_family::plate) {
+        if (res.params.width_pinned && res.params.height_pinned) {
+            // the pins fix the aspect: the 1d scale search at
+            // their lattice
+            aspect = family_aspect(fam, res.params);
+            ladder = family_ladder(fam, lad_n, aspect);
+            res.f1 = search_scale(ladder).first;
+        } else {
+            // THE 2-PARAMETER SEARCH: the outer aspect sweep (a
+            // coarse log grid over height/width in [1/4, 1] --
+            // real membranes and plates run square to about 4:1),
+            // each candidate the full inner scale search; then a
+            // golden refine on log(aspect) with the inner search
+            // re-run per candidate. the mirror ambiguity (an
+            // aspect and its twin give the same spectrum) is
+            // closed by construction: aspect <= 1 always, the
+            // width is the longer side
+            const long outer = 10;
+            double best_s = 1.0e30, best_rho = 1.0;
+            for (long i = 0; i <= outer; ++i) {
+                const double rho = std::exp(std::log(0.25)
+                    * (1.0 - static_cast<double>(i) / outer));
+                const auto lad = family_ladder(fam, lad_n, rho);
+                const auto sr = search_scale(lad);
+                if (sr.second < best_s) {
+                    best_s = sr.second;
+                    best_rho = rho;
+                }
+            }
+            // golden refine log(rho) around the best cell
+            const double dl = -std::log(0.25);
+            double a = std::log(best_rho) - dl / outer;
+            double b = std::log(best_rho) + dl / outer;
+            const double invphi = (std::sqrt(5.0) - 1.0) / 2.0;
+            double c = b - invphi * (b - a);
+            double d = a + invphi * (b - a);
+            auto eval_rho = [&](double lr) {
+                const auto lad = family_ladder(fam, lad_n, std::exp(lr));
+                return search_scale(lad).second;
+            };
+            double sc = eval_rho(c);
+            double sd = eval_rho(d);
+            for (int it = 0; it < 14; ++it) {
+                if (sc < sd) {
+                    b = d;
+                    d = c;
+                    sd = sc;
+                    c = b - invphi * (b - a);
+                    sc = eval_rho(c);
+                } else {
+                    a = c;
+                    c = d;
+                    sc = sd;
+                    d = a + invphi * (b - a);
+                    sd = eval_rho(d);
+                }
+            }
+            aspect = std::exp((a + b) / 2);
+            ladder = family_ladder(fam, lad_n, aspect);
+            res.f1 = search_scale(ladder).first;
+        }
+    } else {
+        // the line families and the circular (its Bessel ladder
+        // is one scalar -- the standard 1d search)
+        ladder = family_ladder(fam, lad_n);
+        res.f1 = search_scale(ladder).first;
     }
+    if (!res.evaluated)
+        backsolve_from_f1(fam, res.params, res.f1, aspect);
     res.score = ladder_score(res.f1, ladder, rows, fitted_idx, dist_cap);
 
     // the claims: each fitted row's nearest ladder mode, claimed

@@ -102,6 +102,137 @@ static void match_tests()
         check_close(qs[1] / qs[0], 3.0, 1.0e-12, "ladder: stopped tube 2:1");
     }
 
+    // ---- the 2d families: the lattices, the aspect, the
+    // two-parameter fit, the back-solves ----
+    {
+        // the circular's Bessel ratios: the classic drum-head
+        // values (1, 1.594, 2.136, 2.296, 2.653)
+        const auto q = family_ladder(match_family::circular, 8);
+        check_close(q[0], 1.0, 1.0e-9, "ladder: circular base");
+        check_close(q[1], 3.831706 / 2.404826, 2.0e-6, "ladder: circular 1.594");
+        check_close(q[2], 5.135622 / 2.404826, 2.0e-6, "ladder: circular 2.136");
+        // the membrane's aspect lattices: the square (degens
+        // deduped -- sqrt(5)/sqrt(2) appears once) and the 2:1
+        const auto q1 = family_ladder(match_family::membrane, 40, 1.0);
+        check_close(q1[1], std::sqrt(5.0) / std::sqrt(2.0), 1.0e-9,
+                    "ladder: square membrane 2nd");
+        const auto q2 = family_ladder(match_family::membrane, 40, 0.5);
+        check_close(q2[1], std::sqrt(1.0 + 0.25 * 4.0) / std::sqrt(1.25),
+                    1.0e-9, "ladder: 2:1 membrane 2nd");
+        // the plate: LINEAR in m^2 (not sqrt): the 2:1 aspect's
+        // second mode is (1+4*0.25)/(1+0.25) = 2/1.25
+        const auto qp = family_ladder(match_family::plate, 40, 0.5);
+        check_close(qp[1], 2.0 / 1.25, 1.0e-9, "ladder: 2:1 plate 2nd");
+        // the aspect derivation: the params' width/height -> rho,
+        // the plate's the square
+        structure_params_t pp;
+        pp.width = 0.6;
+        pp.height = 0.3;
+        check_close(family_aspect(match_family::membrane, pp), 0.5, 1.0e-12,
+                    "aspect: membrane 2:1");
+        check_close(family_aspect(match_family::plate, pp), 0.5, 1.0e-12,
+                    "aspect: plate h/w (the ladder parameter)");
+    }
+
+    // a synthetic MEMBRANE (aspect 2:3): partials exactly on its
+    // lattice, the aspect swept by the fit -- the two-parameter
+    // recovery
+    {
+        const double f1 = 190.0;   // the (1,1) mode
+        const double aspect = 2.0 / 3.0;
+        const auto q = family_ladder(match_family::membrane, 24, aspect);
+        std::vector<fit_track_t> rows;
+        const double z0 = 0.05;   // 5 percent (a drum head)
+        for (size_t i = 0; i < 10; ++i)
+            rows.push_back(mrow(f1 * q[i], 2.0 * pi * z0 * f1 * q[i],
+                                1.0 / (1.0 + static_cast<double>(i))));
+        fit_config_t cfg;
+        cfg.max_modes = 24;
+        cfg.match_tolerance = 0.02;
+        structure_params_t mp;
+        mp.density = 0.2;   // kg/m^2 (the shared field's default is
+                            // the bar's volumetric 7850)
+        match_result_t r = fit_structure(match_family::membrane, rows, mp, cfg);
+        check_close(r.f1, f1, 5.0e-3, "membrane: f1 recovered");
+        // the aspect: the fit's params carry it (height/width)
+        check_close(family_aspect(match_family::membrane, r.params), aspect,
+                    2.0e-2, "membrane: aspect recovered");
+        // the claims: every partial on-lattice
+        long nclaimed = 0;
+        for (long c : r.claimed)
+            nclaimed += (c >= 0) ? 1 : 0;
+        check(nclaimed >= 8, "membrane: partials claimed");
+        // the tension back-solve round-trips through evaluate_f1
+        check_close(evaluate_f1(match_family::membrane, r.params), f1,
+                    5.0e-3, "membrane: tension back-solved");
+    }
+
+    // a synthetic PLATE (aspect 1:2): LINEAR-in-m^2 lattice
+    {
+        const double f1 = 240.0;
+        const double aspect = 0.5;
+        const auto q = family_ladder(match_family::plate, 24, aspect);
+        std::vector<fit_track_t> rows;
+        const double z0 = 0.01;
+        for (size_t i = 0; i < 10; ++i)
+            rows.push_back(mrow(f1 * q[i], 2.0 * pi * z0 * f1 * q[i],
+                                1.0 / (1.0 + static_cast<double>(i))));
+        fit_config_t cfg;
+        cfg.max_modes = 24;
+        cfg.match_tolerance = 0.02;
+        match_result_t r = fit_structure(match_family::plate, rows,
+                                         structure_params_t{}, cfg);
+        check_close(r.f1, f1, 5.0e-3, "plate: f1 recovered");
+        check_close(family_aspect(match_family::plate, r.params), 0.5,
+                    3.0e-2, "plate: aspect recovered");
+        check_close(evaluate_f1(match_family::plate, r.params), f1,
+                    5.0e-3, "plate: youngs back-solved");
+    }
+
+    // a synthetic CIRCULAR (one scalar -- the Bessel ladder)
+    {
+        const double f1 = 132.0;   // the (0,1) mode
+        const auto q = family_ladder(match_family::circular, 20);
+        std::vector<fit_track_t> rows;
+        const double z0 = 0.04;
+        for (size_t i = 0; i < 10; ++i)
+            rows.push_back(mrow(f1 * q[i], 2.0 * pi * z0 * f1 * q[i],
+                                1.0 / (1.0 + static_cast<double>(i))));
+        fit_config_t cfg;
+        cfg.max_modes = 20;
+        cfg.match_tolerance = 0.02;
+        structure_params_t cp;
+        cp.radius = 0.2;
+        cp.density = 0.25;   // kg/m^2
+        match_result_t r = fit_structure(match_family::circular, rows, cp, cfg);
+        check_close(r.f1, f1, 5.0e-3, "circular: f1 recovered");
+        check_close(evaluate_f1(match_family::circular, r.params), f1,
+                    5.0e-3, "circular: tension back-solved");
+    }
+
+    // the DISCRIMINATION: a membrane's partials must fit the
+    // membrane family better than any line family (the aspect
+    // lattice cannot be explained by a one-scalar ladder)
+    {
+        const double f1 = 170.0;
+        const double aspect = 0.6;
+        const auto q = family_ladder(match_family::membrane, 24, aspect);
+        std::vector<fit_track_t> rows;
+        for (size_t i = 0; i < 10; ++i)
+            rows.push_back(mrow(f1 * q[i], 2.0 * pi * 0.05 * f1 * q[i],
+                                1.0 / (1.0 + static_cast<double>(i))));
+        fit_config_t cfg;
+        cfg.max_modes = 24;
+        cfg.match_tolerance = 0.02;
+        structure_params_t dp;
+        dp.density = 0.2;
+        const double s_mem = fit_structure(match_family::membrane, rows,
+                                           dp, cfg).score;
+        const double s_str = fit_structure(match_family::string, rows,
+                                           structure_params_t{}, cfg).score;
+        check(s_mem < s_str, "discrimination: membrane beats string");
+    }
+
     // a synthetic BAR: partials exactly on the ladder
     {
         const double f1 = 520.0;

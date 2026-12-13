@@ -79,7 +79,7 @@ public:
     MIN_AUTHOR        { "Todd Ingalls" };
     MIN_RELATED       { "mlmat.spectral_peaks, mlmat.buffer_stft, mlmat.modal~, mlmat.modal_decompose" };
 
-    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be one stable partial each, or the fits mix partials). This object fits each partial's ring-down and speaks mlmat.modal~'s matrix format: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording plays. The fit needs a ring-down -- an impulsive strike or pluck, not a sustained bow or breath -- and a recording carries no mode shapes or modal masses, so outlet 1 emits a constant shape matrix (the model is a bank of resonators; the wind exciters run at nominal calibration). Structure matching changes that: the fit solves the package's own physics -- physical frequencies with the fitted damping, real modal masses and real mode shapes -- so pickups, exciters, the touch and the Mass object all work spatially on your recording. The dumpout is a routable status bus: [route fit model dictionary] separates the fit reports, the model announcements, and dumpfit's dictionary. An applied model dictionary IS the model: present keys are used as-is, absent keys take the canonical defaults, and the object builds and emits it immediately (pure physics, no recording involved). dumpfit's output only grades the model against the recording; a dump fed straight back rebuilds the same model, and the values are hard-typeable into a mlmat.modal_decompose for a fully editable instrument; clearmodel returns to fitting the recording. Limits: the 2D structures (membrane, plate, circular) are not fittable yet, and the line structures' frequency-degenerate pairs (string versus rod, both harmonic) are indistinguishable from frequencies alone -- pick by intent."};
+    MIN_DISCUSSION  {"The chain: a buffer~ holds one isolated struck or plucked note; mlmat.buffer_stft analyzes it; mlmat.spectral_peaks tracks the partials (turn its track attribute on -- the columns must be one stable partial each, or the fits mix partials). This object fits each partial's ring-down and speaks mlmat.modal~'s matrix format: connect the two leftmost outlets to mlmat.modal~'s matrix inlets and the recording plays. The fit needs a ring-down -- an impulsive strike or pluck, not a sustained bow or breath -- and a recording carries no mode shapes or modal masses, so outlet 1 emits a constant shape matrix (the model is a bank of resonators; the wind exciters run at nominal calibration). Structure matching changes that: the fit solves the package's own physics -- physical frequencies with the fitted damping, real modal masses and real mode shapes -- so pickups, exciters, the touch and the Mass object all work spatially on your recording. The dumpout is a routable status bus: [route fit model dictionary] separates the fit reports, the model announcements, and dumpfit's dictionary. An applied model dictionary IS the model: present keys are used as-is, absent keys take the canonical defaults, and the object builds and emits it immediately (pure physics, no recording involved). dumpfit's output only grades the model against the recording; a dump fed straight back rebuilds the same model, and the values are hard-typeable into a mlmat.modal_decompose for a fully editable instrument; clearmodel returns to fitting the recording. Structure matching fits the line families and the 2d structures alike: membrane and plate recover TWO parameters (the scale and the aspect, height over width, swept square to 4:1), circular its one-scalar Bessel ladder -- a drum head or a plate recording lands on its own family with the aspect recovered. The line structures' frequency-degenerate pairs (string versus rod, both harmonic) are indistinguishable from frequencies alone -- pick by intent."};
 
     // the APPLIED MODEL DICTIONARY: present keys are the model
     // (used as-is), absent keys the canonical defaults -- the
@@ -161,9 +161,9 @@ public:
     // matching solve
     attribute<symbol> structure { this, "structure", "auto",
         description {
-            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via dumpfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). membrane and plate matching arrives in the next version."
+            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via dumpfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). membrane, plate and circular fit the 2d lattices: two parameters (the scale and the aspect -- height over width, swept square to 4:1; the circular is a one-scalar Bessel ladder), so a drum head or a plate recording lands on its own family with the aspect recovered."
         },
-        range {"partials", "auto", "bar", "beam", "string", "rod", "tube"},
+        range {"partials", "auto", "bar", "beam", "string", "rod", "tube", "membrane", "plate", "circular"},
         setter { MIN_FUNCTION {
             // a deliberate mode switch retires the applied
             // dictionary: the attribute is the mode selector the
@@ -281,6 +281,58 @@ public:
                 if (solve_err.empty())
                     shapes_scan = mlmat::modal::resample_node_shapes(
                         solution.shapes, 128);
+                break;
+            }
+            case mlmat::modal::match_family::membrane: {
+                mlmat::modal::membrane_params_t mp;
+                mp.nx = 12;
+                mp.ny = 8;
+                mp.width = std::max(p.width, p.height);
+                mp.height = std::min(p.width, p.height);
+                mp.tension = p.tension;
+                mp.density = p.density;
+                mlmat::modal::build_membrane(mp, K, M);
+                solve_err = mlmat::modal::solve_modal(K, M, count,
+                    zeta, alpha, beta, solution);
+                if (solve_err.empty())
+                    shapes_scan = mlmat::modal::resample_node_shapes(
+                        solution.shapes, 128);
+                break;
+            }
+            case mlmat::modal::match_family::plate: {
+                mlmat::modal::plate_params_t pp;
+                pp.nx = 10;
+                pp.ny = 7;
+                pp.width = std::max(p.width, p.height);
+                pp.height = std::min(p.width, p.height);
+                pp.thickness = p.thickness;
+                pp.youngs = p.youngs;
+                pp.density = p.density;
+                pp.poisson = p.poisson;
+                mlmat::modal::build_plate(pp, K, M);
+                solve_err = mlmat::modal::solve_modal(K, M, count,
+                    zeta, alpha, beta, solution);
+                if (solve_err.empty())
+                    shapes_scan = mlmat::modal::resample_node_shapes(
+                        solution.shapes, 128);
+                break;
+            }
+            case mlmat::modal::match_family::circular: {
+                mlmat::modal::circular_params_t cp;
+                cp.rings = 24;
+                cp.sectors = 32;
+                cp.radius = p.radius;
+                cp.tension = p.tension;
+                cp.density = p.density;
+                mlmat::modal::build_circular(cp, K, M);
+                solve_err = mlmat::modal::solve_modal(K, M, count,
+                    zeta, alpha, beta, solution);
+                if (solve_err.empty())
+                    shapes_scan = mlmat::modal::resample_circular_shapes(
+                        solution.shapes, cp.rings, cp.sectors, 128, 128);
+                    // the rectangular resample over the bounding
+                    // square (the decompose's convention -- grid
+                    // x = grid y)
                 break;
             }
         }
@@ -481,10 +533,20 @@ public:
         if (get1("inertia", v)) m.params.inertia = v;
         if (get1("radius", v)) m.params.radius = v;
         if (get1("temperature", v)) m.params.temperature = v;
+        if (get1("width", v)) m.params.width = v;
+        if (get1("height", v)) m.params.height = v;
+        if (get1("thickness", v)) m.params.thickness = v;
+        if (get1("poisson", v)) m.params.poisson = v;
         if (get1("damping", v)) m.damping_pct = v;
         if (get1("dampalpha", v)) m.dampalpha_pct = v;
         if (get1("dampbeta", v)) m.dampbeta_pct = v;
         if (get1("modes", v)) m.modes = static_cast<long>(v);
+        // the circular's canonical radius: the shared field
+        // defaults to the tube's bore (0.01) -- a circular dict
+        // without a radius key means the drum head's own default
+        if (m.family == mlmat::modal::match_family::circular
+            && m.params.radius <= 0.011)
+            m.params.radius = 0.2;
         m.valid = true;
         m_model = m;
 
@@ -609,6 +671,22 @@ public:
                 put("density", p.density);
                 put("area", p.area);
                 put("inertia", p.inertia);
+            } else if (r.family == mlmat::modal::match_family::membrane) {
+                put("width", p.width);
+                put("height", p.height);
+                put("tension", p.tension);
+                put("density", p.density);
+            } else if (r.family == mlmat::modal::match_family::plate) {
+                put("width", p.width);
+                put("height", p.height);
+                put("thickness", p.thickness);
+                put("youngs", p.youngs);
+                put("density", p.density);
+                put("poisson", p.poisson);
+            } else if (r.family == mlmat::modal::match_family::circular) {
+                put("radius", p.radius);
+                put("tension", p.tension);
+                put("density", p.density);
             } else {
                 put("youngs", p.youngs);
                 put("density", p.density);
@@ -868,17 +946,16 @@ public:
             if (use_model) {
                 fams = { m_model.family };
             } else if (do_match) {
-                if (struct_sym == symbol("membrane") || struct_sym == symbol("plate")
-                    || struct_sym == symbol("circular")) {
-                    cerr << "mlmat.modal_fit: the 2d families' dense clustered "
-                            "spectra arrive in the next version." << endl;
-                } else if (struct_sym == symbol("auto")) {
+                if (struct_sym == symbol("auto")) {
                     fams = { mlmat::modal::match_family::bar,
                              mlmat::modal::match_family::beam,
                              mlmat::modal::match_family::string,
                              mlmat::modal::match_family::rod,
                              mlmat::modal::match_family::tube_open,
-                             mlmat::modal::match_family::tube_stopped };
+                             mlmat::modal::match_family::tube_stopped,
+                             mlmat::modal::match_family::membrane,
+                             mlmat::modal::match_family::plate,
+                             mlmat::modal::match_family::circular };
                 } else if (struct_sym == symbol("tube")) {
                     // both sealed variants: the ranking tells them
                     // apart (an applied model dictionary carries
@@ -893,7 +970,7 @@ public:
                     else
                         cerr << "mlmat.modal_fit: unknown structure \""
                              << fam_name << "\" (partials, auto, bar, "
-                                "beam, string, rod, tube)." << endl;
+                                "beam, string, rod, tube, membrane, plate, " "circular)." << endl;
                 }
             }
 
@@ -924,7 +1001,8 @@ public:
                         }
                     if (!fitted_idx.empty()) {
                         const auto ladder = mlmat::modal::family_ladder(fam,
-                            static_cast<size_t>(std::max(2L, cfg.max_modes)));
+                            static_cast<size_t>(std::max(2L, cfg.max_modes)),
+                            mlmat::modal::family_aspect(fam, m_model.params));
                         const double cap = std::pow(std::log(1.0
                             + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
                         r.score = mlmat::modal::ladder_score(r.f1, ladder,
@@ -951,9 +1029,14 @@ public:
                     }
                     fits.push_back(r);
                 } else {
-                    fits.push_back(
-                        mlmat::modal::fit_structure(fam, rows,
-                            mlmat::modal::structure_params_t{}, cfg));
+                                            mlmat::modal::structure_params_t canon;
+                        if (fam == mlmat::modal::match_family::circular)
+                            canon.radius = 0.2;   // the circular's own
+                                                  // canonical (the shared
+                                                  // field defaults to the
+                                                  // tube's bore)
+                        fits.push_back(
+                            mlmat::modal::fit_structure(fam, rows, canon, cfg));
                 }
             }
             size_t best = 0;
