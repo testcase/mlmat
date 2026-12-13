@@ -21,6 +21,16 @@ class mlmat_oscbank : public object<mlmat_oscbank>, public vector_operator<>
     bool m_ready = false;
 
 public:
+
+    // the instantiation argument, declared for the reference
+    // page's ARGUMENTS section (passive documentation: the
+    // constructor parses the box args itself via maxob_setup)
+    argument<long> arg_count { this, "count",
+        description {
+            "Synthesize only the N columns with the highest mean amplitude (the count attribute; 0, the default, uses all columns). Set at instantiation: mlmat.oscbank~ 8 plays the 8 loudest columns."
+        }
+    };
+
     mlmat_oscbank()
     {
         m_ready = true;

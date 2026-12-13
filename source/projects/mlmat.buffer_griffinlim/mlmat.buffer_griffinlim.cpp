@@ -41,6 +41,16 @@ void mlmat_notify(max::t_object* x, max::t_symbol *s, max::t_symbol *msg, void *
 class mlmat_buffer_griffinlim : public object<mlmat_buffer_griffinlim>, public matrix_operator<>
 {
 public:
+
+    // the instantiation argument, declared for the reference
+    // page's ARGUMENTS section (passive documentation: the
+    // buffer name is parsed by maxob_setup after construction)
+    argument<symbol> arg_buffer { this, "buffer",
+        description {
+            "Name of the buffer~ to analyze/write, set at instantiation. The set message changes it later."
+        }
+    };
+
     MIN_DESCRIPTION    { "Reconstructs a time-domain signal in a buffer~ from a magnitude spectrogram, using (momentum-accelerated) Griffin-Lim phase reconstruction. The input is a 1-plane magnitude matrix or the stack's 2-plane spectral matrix." };
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };

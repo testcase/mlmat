@@ -24,6 +24,16 @@ void mlmat_mqsynth_notify(max::t_object* x, max::t_symbol* s, max::t_symbol* msg
 class mlmat_buffer_mqsynth : public object<mlmat_buffer_mqsynth>, public matrix_operator<>
 {
 public:
+
+    // the instantiation argument, declared for the reference
+    // page's ARGUMENTS section (passive documentation: the
+    // buffer name is parsed by maxob_setup after construction)
+    argument<symbol> arg_buffer { this, "buffer",
+        description {
+            "Name of the buffer~ to analyze/write, set at instantiation. The set message changes it later."
+        }
+    };
+
     MIN_DESCRIPTION    { "Synthesize a tracked partial matrix (mlmat.spectral_peaks with @track 1: amplitudes, frequencies, phases) back into audio with McAulay-Quatieri sinusoidal interpolation, written to a buffer~." };
     MIN_TAGS        { "audio, analysis" };
     MIN_AUTHOR        { "Todd Ingalls" };
