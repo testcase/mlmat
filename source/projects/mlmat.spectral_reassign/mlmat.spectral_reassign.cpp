@@ -259,6 +259,18 @@ public:
                     const bool real_only = (k == 0 && !full_spectrum);
                     const double amp = real_only ? mag * scale_real
                                                  : mag * scale_complex;
+                    // the minamp GATE always uses the CORRECTED
+                    // amplitude (the true-amplitude scale: a
+                    // full-scale sinusoid reads 1.0), regardless of
+                    // the output mode -- in magnitudes mode `amp`
+                    // is the raw magnitude (full-scale reads
+                    // fftsize*cg/2, ~512 at 2048/hanning) and the
+                    // db_to_lin threshold would be ~54 dB too low
+                    // (the same raw-scale trap as spectral_peaks'
+                    // @threshold, caught in the same sweep)
+                    const double amp_gate = real_only
+                        ? mag / denom
+                        : mag * 2.0 / denom;
 
                     // reassigned frequency: the phase difference from
                     // the previous frame, gated by minamp (a quiet bin's
@@ -267,7 +279,7 @@ public:
                     // (the frame-0 fix-up below refines those)
                     double freq = mlmat::bin_frequency(static_cast<double>(k), sr, fftsize);
                     if (m_have_prev_frame && k < m_prev_phases.size()
-                        && amp >= minamp_lin) {
+                        && amp_gate >= minamp_lin) {
                         const double rf = mlmat::reassigned_frequency(
                             static_cast<long>(k), phases[k], m_prev_phases[k],
                             fftsize, overlap, sr);

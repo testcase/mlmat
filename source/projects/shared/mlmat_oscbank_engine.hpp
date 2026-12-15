@@ -179,7 +179,8 @@ public:
     // avoiding stepped output
     void run_bank(const c74::min::sample* in, c74::min::sample* out, long vecsize,
                   const Snapshot& S, Oscillator* osc,
-                  double freq_coef, double amp_coef, double sr, double gain)
+                  double freq_coef, double amp_coef, double sr, double gain,
+                  double fadein = 0.0, double fadeout = 0.0)
     {
         const size_t frames = S.bank ? S.bank->frames : 0;
         const size_t columns = S.bank ? S.bank->columns : 0;
@@ -191,11 +192,14 @@ public:
         for (long i = 0; i < vecsize; ++i) {
             if (i % VECTOR_TARGET_BLOCK == 0) {
                 if (frames > 1 && active_count > 0) {
-                    const double pos = wrap_position(in[i], frames);
+                    const double raw_pos = static_cast<double>(in[i]);
+                    const double pos = clamp_position(raw_pos, frames);
+                    const double edge = edge_gain(raw_pos, fadein, fadeout);
                     m_block_list.clear();
                     for (size_t j = 0; j < active_count; ++j)
-                        update_targets(pos, active_list[j], frames, columns,
-                                       amps, freqs, osc, freq_coef, amp_coef, sr);
+                        update_targets(pos, edge, active_list[j], frames,
+                                       columns, amps, freqs, osc,
+                                       freq_coef, amp_coef, sr);
                 }
             }
 
@@ -207,7 +211,8 @@ public:
     void run_generators(c74::min::audio_bundle& input, long n_chans,
                         c74::min::sample* out, long vecsize,
                         const Snapshot& S, Oscillator* osc,
-                        double freq_coef, double amp_coef, double sr, double gain)
+                        double freq_coef, double amp_coef, double sr, double gain,
+                        double fadein = 0.0, double fadeout = 0.0)
     {
         const size_t frames = S.bank ? S.bank->frames : 0;
         const size_t columns = S.bank ? S.bank->columns : 0;
@@ -230,8 +235,11 @@ public:
                     const size_t src = Filled ? (k % n) : k;
                     if (src >= n)
                         continue;  // no channel for this generator: silent
-                    const double pos = wrap_position(input.samples(static_cast<long>(src))[i], frames);
-                    update_targets(pos, k, frames, columns,
+                    const double raw_pos = static_cast<double>(
+                        input.samples(static_cast<long>(src))[i]);
+                    const double pos = clamp_position(raw_pos, frames);
+                    const double edge = edge_gain(raw_pos, fadein, fadeout);
+                    update_targets(pos, edge, k, frames, columns,
                                    amps, freqs, osc, freq_coef, amp_coef, sr);
                 }
             }
@@ -244,28 +252,71 @@ public:
     static constexpr size_t TABLE_SIZE = 4096;
     static constexpr size_t TABLE_MASK = TABLE_SIZE - 1;
 
-    // wrap a phasor position value into the frame range [0, frames-1]
-    static double wrap_position(double v, size_t frames)
+    // CLAMP the scan position into the frame range [0, frames-1].
+    // the first cut WRAPPED (a modulo against frames-1), which
+    // silently mapped position 1 to frame 0 -- the scan jumped
+    // from the last frame to the FIRST at the boundary, and a
+    // signal resting at 1 played the loud attack frame
+    // continuously (the user's "humming at index 1" -- frame 0's
+    // partials sustained as a drone). CLAMPING is the scanner
+    // convention: position 0 reads the first frame, position 1
+    // reads the LAST frame, and values beyond clamp to the
+    // edges. the drive signal wraps on the Max side (phasor~
+    // wraps itself) -- the object never silently wraps for you
+    /// the EDGE FADE gain (the grain-envelope model): position-range
+    /// units. position 0 and 1 are SILENT; the gain ramps linearly
+    /// from 0 at the edges to 1 across the [fadein, 1-fadeout]
+    /// band. scan-rate independent. 0 disables (the raw scan,
+    /// no envelope). the gain multiplies the target amplitude, so
+    /// the amplitude smoothing smooths the fade transitions
+    static double edge_gain(double raw_pos, double fadein, double fadeout)
+    {
+        if (fadein <= 0.0 && fadeout <= 0.0)
+            return 1.0;
+        double g = 1.0;
+        if (fadein > 0.0 && raw_pos < fadein)
+            g = std::max(0.0, raw_pos / fadein);
+        if (fadeout > 0.0 && raw_pos > 1.0 - fadeout)
+            g = std::min(g, std::max(0.0, (1.0 - raw_pos) / fadeout));
+        return g;
+    }
+
+    static double clamp_position(double v, size_t frames)
     {
         double pos = v * double(frames - 1);
-        pos = pos - double(frames - 1) * std::floor(pos / double(frames - 1));
-        if (pos < 0.0) pos = 0.0;
-        if (pos > double(frames - 1)) pos = double(frames - 1);
+        if (!(pos > 0.0))
+            return 0.0;
+        if (pos > double(frames - 1))
+            return double(frames - 1);
         return pos;
     }
 
     // per-block target update for one generator 
-    void update_targets(double pos, size_t k, size_t frames, size_t columns,
+    void update_targets(double pos, double edge, size_t k, size_t frames,
+                        size_t columns,
                         const double* amps, const double* freqs,
                         Oscillator* osc, double freq_coef, double amp_coef, double sr)
     {
         const size_t f0 = static_cast<size_t>(pos);
         const size_t f1 = std::min(f0 + 1, frames - 1);
         const double frac = pos - double(f0);
-        const double t_amp = amps[f0 * columns + k] * (1.0 - frac)
-                           + amps[f1 * columns + k] * frac;
+        double t_amp = amps[f0 * columns + k] * (1.0 - frac)
+                      + amps[f1 * columns + k] * frac;
+        // the edge fade (the grain-envelope gain from the raw
+        // position): silence at 0 and 1, full inside
+        t_amp *= edge;
         const double t_freq = freqs[f0 * columns + k] * (1.0 - frac)
                              + freqs[f1 * columns + k] * frac;
+
+        // THE ZERO-FREQUENCY HUM (the user's report): dead partials
+        // in the tracked matrix carry a frequency of 0 (the
+        // tracker's zero-fill) with a residual fade-out amplitude.
+        // A frequency-0 oscillator freezes at whatever phase it was
+        // at and outputs a CONSTANT DC value -- the hum. frequency
+        // <= 0 is not a partial: it is silence, and the amplitude
+        // is zeroed here so the smoothed fade cannot leak DC
+        if (t_freq <= 0.0)
+            t_amp = 0.0;
 
         auto& o = osc[k];
         o.freq = t_freq * (1.0 - freq_coef) + o.freq * freq_coef;

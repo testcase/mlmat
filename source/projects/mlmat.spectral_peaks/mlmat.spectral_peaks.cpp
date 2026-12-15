@@ -48,6 +48,23 @@ public:
         range {"magnitudes", "amplitudes"}
     };
 
+    // THE LOBE CLUSTER toggle: on (the default) merges the
+    // fragments of one merged, beating lobe into their energy
+    // centroid -- one stable peak per mode-lobe, which is what
+    // modal_fit's analysis wants. OFF passes the raw fragments
+    // through to the tracker unchanged -- which is what
+    // mlmat.oscbank~ and mlmat.buffer_mqsynth want: the synthesis
+    // consumers need every fragment at its own frequency (the
+    // centroid is a compromise that matches neither real mode,
+    // its energy-weighted frequency wobbles at the pair's beat
+    // rate, and its sqrt-sum-of-squares amplitude is hotter than
+    // either fragment). set @cluster 0 on the spectral_peaks
+    // that feeds oscbank~/mqsynth; leave it on for modal_fit
+    attribute<bool, threadsafe::no> cluster { this, "cluster", true,
+        description {
+            "If set (the default), the fragments of one merged, beating lobe are merged into their energy centroid -- one stable peak per mode-lobe, the analysis convention. If 0, the raw fragments pass through to the tracker unchanged -- the synthesis convention (mlmat.oscbank~ and mlmat.buffer_mqsynth get every fragment at its own frequency, no centroid compromise)."
+        }
+    };
     attribute<int, threadsafe::no, limit::clamp> spacing { this, "spacing", 1,
         description {
             "Minimum peak separation in bins, to prune window side-lobe artifacts: a peak within this many bins of a stronger kept peak is rejected when it is also below spacing_db relative to it. 1 (the default) disables pruning. Main-lobe widths: square 2, hanning and hamming 4, blackman 6 bins -- so 3 (hanning) or 5 (blackman) are good values."
@@ -115,9 +132,9 @@ public:
         range {1, 1024}
     };
 
-    attribute<double> threshold { this, "threshold", -30.0,
+    attribute<double> threshold { this, "threshold", -60.0,
         description {
-            "Minimum peak magnitude in dB: candidate bins below this are ignored, in both modes. Detection always gates on the raw analysis magnitudes regardless of <at>output</at>. The scale is the raw STFT magnitude (a full-scale sinusoid reads about fftsize over 4). The -30 default sits above a clean recording's noise floor -- lower it toward your material's quietest true partial if partials go missing, or raise it if noise peaks still flood the tracker's slots: with the tracker full of noise, the downstream gates (modal_fit's frequency stability, its evidence bar) are the only defense left, and they can be beaten."
+            "Minimum peak level in dB below a full-scale sinusoid: candidate bins below this are ignored, in both modes. The scale matches the amplitudes output (a sinusoid of amplitude A reads as A), so @threshold -30 admits partials 30 dB below full-scale and @threshold 0 blocks everything below full-scale. Lower it toward your material's quietest true partial if partials go missing; raise it if noise peaks flood the tracker's slots. The gate is fftsize-independent."
         },
         range {-120.0, 0.0}
     };
@@ -195,6 +212,24 @@ public:
             const double denom = double(fftsize) * m_gain;
             const double scale_complex = amplitudes_output ? 2.0 / denom : 1.0;
             const double scale_real = amplitudes_output ? 1.0 / denom : 1.0;
+
+            // THE THRESHOLD'S RAW-SCALE FIX: the threshold is in
+            // dB below a FULL-SCALE SINUSOID (the scale the
+            // amplitudes output shows), but the peak finder
+            // compares against the RAW FFT bins where full-scale
+            // reads fftsize * cg / 2 (~512 at 2048/hanning). the
+            // first cut passed the dB value straight through:
+            // db_to_lin(-30) = 0.0316 against bins where even a
+            // -60 dB partial reads ~0.5 -- the threshold was ~54
+            // dB too low and blocked NOTHING ("even 0 dB did
+            // nothing"). the fix: scale into the raw bin domain
+            // so @threshold 0 blocks below full-scale and
+            // @threshold -30 means 30 dB below a full-scale
+            // sinusoid, fftsize-independent
+            const double raw_scale = double(fftsize) * m_gain / 2.0;
+            const float thr_effective = static_cast<float>(
+                static_cast<double>(threshold)
+                + 20.0 * std::log10(std::max(raw_scale, 1e-12)));
 
             // each arriving matrix is a complete, self-contained
             // analysis: start the reassigned-mode phase state and the
@@ -301,22 +336,25 @@ public:
                     const size_t half = static_cast<size_t>(fftsize) / 2;
                     std::vector<float> half_mags(mags.begin(), mags.begin() + half + 1);
                     mlmat::spectral_find_peaks(half_mags, sr, fftsize,
-                                               static_cast<float>(threshold),
+                                               thr_effective,
                                                static_cast<size_t>(max_peaks), peaks);
                 } else {
                     mlmat::spectral_find_peaks(mags, sr, fftsize,
-                                               static_cast<float>(threshold),
+                                               thr_effective,
                                                static_cast<size_t>(max_peaks), peaks);
                 }
-                // THE LOBE CLUSTER (the flexibility round): a
-                // merged, beating lobe fragments into several
-                // local maxima, and without this the tracker
-                // births a phantom slot per fragment (the drum
-                // diagnosis: one mode arriving as 3-5 "peaks"
-                // per frame). one main lobe = one mode: the
-                // fragments merge into their energy centroid,
-                // one stable peak per mode however much it beats
-                {
+                // THE LOBE CLUSTER (the flexibility round, now
+                // toggleable): a merged, beating lobe fragments
+                // into several local maxima, and without this the
+                // tracker births a phantom slot per fragment
+                // (the drum diagnosis: one mode arriving as 3-5
+                // "peaks" per frame). one main lobe = one mode:
+                // the fragments merge into their energy centroid,
+                // one stable peak per mode however much it beats.
+                // @cluster 0 turns it OFF for the synthesis
+                // consumers (oscbank~/mqsynth need the raw
+                // fragments at their own frequencies)
+                if (cluster) {
                     const long lobe = mlmat::window_main_lobe_bins(
                         window.get().c_str());
                     mlmat::spectral_cluster_peaks(peaks, lobe, sr, fftsize);
@@ -330,7 +368,7 @@ public:
                         : static_cast<double>(reinterpret_cast<const float*>(ip)[1]);
                     const float nyq = static_cast<float>(std::fabs(p1));
                     // threshold always gates on the raw magnitudes
-                    if (nyq >= mlmat::db_to_lin(static_cast<float>(threshold))) {
+                    if (nyq >= mlmat::db_to_lin(thr_effective)) {
                         mlmat::spectral_peak p;
                         p.amplitude = static_cast<float>(double(nyq) * scale_real);
                         p.frequency = static_cast<float>(sr / 2.0);

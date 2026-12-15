@@ -50,6 +50,22 @@ public:
         range {0, 1048576}
     };
 
+	attribute<double> fadein { this, "fadein", 0.005,
+        description {
+            "Edge fade at the scan start, in position units (the 0-to-1 range): the gain ramps from silence at position 0 to full at fadein. The grain-envelope model -- scan-rate independent. 0 disables. At a 1 Hz scan rate, 0.005 is about 5 ms."
+        },
+        range {0.0, 0.5}
+    };
+
+
+	attribute<double> fadeout { this, "fadeout", 0.005,
+        description {
+            "Edge fade at the scan end, in position units (the 0-to-1 range): the gain ramps from full at 1 minus fadeout to silence at position 1. 0 disables."
+        },
+        range {0.0, 0.5}
+    };
+
+
 	attribute<int, threadsafe::no, limit::clamp> magsmooth { this, "magsmooth", 0,
         description {
             "Number of samples across which magnitude (amplitude) smoothing is done. The default is 0 (no amplitude smoothing)."
@@ -141,13 +157,19 @@ public:
 
         if (fast_path) {
             m_engine.run_bank(input.samples(0), out, vecsize,
-                              S, S.osc.data(), freq_coef, amp_coef, sr, gain);
+                              S, S.osc.data(), freq_coef, amp_coef, sr, gain,
+                              static_cast<double>(fadein),
+                              static_cast<double>(fadeout));
         } else if (replicate_on) {
             m_engine.run_generators<true>(input, n_real, out, vecsize,
-                                          S, S.osc.data(), freq_coef, amp_coef, sr, gain);
+                                          S, S.osc.data(), freq_coef, amp_coef, sr, gain,
+                                          static_cast<double>(fadein),
+                                          static_cast<double>(fadeout));
         } else {
             m_engine.run_generators<false>(input, n_real, out, vecsize,
-                                           S, S.osc.data(), freq_coef, amp_coef, sr, gain);
+                                           S, S.osc.data(), freq_coef, amp_coef, sr, gain,
+                                           static_cast<double>(fadein),
+                                           static_cast<double>(fadeout));
         }
     }
 

@@ -44,6 +44,20 @@ public:
         }
     };
 
+    /// the edge fade gain (same model as the oscbank engine's):
+    /// silence at positions 0 and 1, full inside the band
+    static double edge_gain(double raw_pos, double fadein, double fadeout)
+    {
+        if (fadein <= 0.0 && fadeout <= 0.0)
+            return 1.0;
+        double g = 1.0;
+        if (fadein > 0.0 && raw_pos < fadein)
+            g = std::max(0.0, raw_pos / fadein);
+        if (fadeout > 0.0 && raw_pos > 1.0 - fadeout)
+            g = std::min(g, std::max(0.0, (1.0 - raw_pos) / fadeout));
+        return g;
+    }
+
     MIN_DISCUSSION  {"The left (signal) inlet receives scan positions: 0 to 1 maps to analysis frames 0 to (frames-1). The right (message) inlet receives the matrix as a jit_matrix message. The first argument is the number of MC outlets (each exposing one plane of the matrix); an optional second argument is a plane offset (so argument 2 1 creates two outlets reading planes 1 and 2). Matrix row r maps to output channel r on each outlet: rows above <at>chans</at> are truncated, rows below are zero-padded. Matrices may be char, long, float32 or float64; values are scanned in their native format, so char matrices arrive as 0 to 255 and long matrices as their full integer values. The signal input accepts multichannel signals: each input channel provides the scan position for its corresponding ROW, so every row can scan through the frames at its own rate -- with more than one input channel the positions are sampled at 32-sample block boundaries and held across each block, while a single-channel input is read per-sample. With <at>replicate</at> set (the default), fewer input channels than rows are repeated cyclically, so a single-channel input drives all rows at the same position (the common case). With <at>replicate</at> off, only the rows with a corresponding input channel scan; the remaining rows output zero. <at>interp</at> selects cross-frame interpolation."};
 
     // --- attributes (XML-safe descriptions) ---
@@ -61,6 +75,18 @@ public:
         }}
     };
 
+    attribute<double> fadein { this, "fadein", 0.005,
+        description {
+            "Edge fade at the scan start, in position units (the 0-to-1 range): the output gain ramps from silence at position 0 to full at fadein. The grain-envelope model -- scan-rate independent. 0 disables. At a 1 Hz scan rate, 0.005 is about 5 ms."
+        },
+        range {0.0, 0.5}
+    };
+    attribute<double> fadeout { this, "fadeout", 0.005,
+        description {
+            "Edge fade at the scan end, in position units (the 0-to-1 range): the output gain ramps from full at 1 minus fadeout to silence at position 1. 0 disables."
+        },
+        range {0.0, 0.5}
+    };
     attribute<min::symbol> interp { this, "interp", "linear",
         description {
             "Cross-frame interpolation: linear (the default) interpolates between adjacent frames at the fractional position; none steps between frames, holding the frame at or below the scan position."
@@ -305,8 +331,10 @@ public:
             for (long i = 0; i < vecsize; ++i) {
                 double pos = 0.0;
                 if (frames > 1) {
+                    // CLAMP, not WRAP (see the oscbank engine's
+                    // clamp_position -- position 1 reads the LAST
+                    // frame, never wraps to frame 0)
                     pos = in[i] * double(frames - 1);
-                    pos = pos - double(frames - 1) * std::floor(pos / double(frames - 1));
                     if (pos < 0.0) pos = 0.0;
                     if (pos > double(frames - 1)) pos = double(frames - 1);
                 }
@@ -342,6 +370,28 @@ public:
                 case elem_type::f32: scan_rows<float>(S, input, output, n_routes, n_real, replicate_on, vecsize, do_interp, frames, rows, last_frame, ch); break;
                 case elem_type::i32: scan_rows<int32_t>(S, input, output, n_routes, n_real, replicate_on, vecsize, do_interp, frames, rows, last_frame, ch); break;
                 case elem_type::u8:  scan_rows<uint8_t>(S, input, output, n_routes, n_real, replicate_on, vecsize, do_interp, frames, rows, last_frame, ch); break;
+            }
+        }
+
+        // THE EDGE FADE: post-multiply every output channel by the
+        // per-sample gain from the FIRST input channel's position
+        // (with replicate on, the common case, every row shares
+        // this position, so the fade is exact; with per-row
+        // positions, the fade follows channel 0 as an
+        // approximation). computed AFTER the scan so both the
+        // single-input and multichannel paths get it
+        if ((static_cast<double>(fadein) > 0.0
+             || static_cast<double>(fadeout) > 0.0)
+            && input.channel_count() > 0) {
+            auto in0 = input.samples(0);
+            for (long c = 0; c < output.channel_count(); ++c) {
+                auto out = output.samples(c);
+                for (long i = 0; i < vecsize; ++i)
+                    out[i] = static_cast<sample>(
+                        static_cast<double>(out[i])
+                        * edge_gain(static_cast<double>(in0[i]),
+                                    static_cast<double>(fadein),
+                                    static_cast<double>(fadeout)));
             }
         }
     }
@@ -403,8 +453,8 @@ public:
                 if (src < static_cast<size_t>(n_real)) {
                     double pos = 0.0;
                     if (frames > 1) {
+                        // CLAMP, not WRAP (same as the single-input path)
                         pos = input.samples(static_cast<long>(src))[i0] * double(frames - 1);
-                        pos = pos - double(frames - 1) * std::floor(pos / double(frames - 1));
                         if (pos < 0.0) pos = 0.0;
                         if (pos > double(frames - 1)) pos = double(frames - 1);
                     }
