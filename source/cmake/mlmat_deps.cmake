@@ -31,11 +31,20 @@
 add_library(mlmat_deps INTERFACE)
 add_library(mlmat::deps ALIAS mlmat_deps)
 
-target_include_directories(mlmat_deps INTERFACE
+# Third-party submodules: consumed header-only straight from their git
+# submodules. Marked SYSTEM so the compiler treats their headers as system
+# headers (-isystem on clang/gcc, /external:I on MSVC): warnings originating
+# inside them are suppressed while errors still surface. First-party shared/
+# is NOT included here on purpose -- warnings in our own headers stay visible.
+target_include_directories(mlmat_deps SYSTEM INTERFACE
     "${CMAKE_SOURCE_DIR}/source/mlpack/src"
     "${CMAKE_SOURCE_DIR}/source/armadillo-code/include"
     "${CMAKE_SOURCE_DIR}/source/ensmallen/include"
     "${CMAKE_SOURCE_DIR}/source/cereal/include"
+)
+
+# First-party shared headers: warnings still reported.
+target_include_directories(mlmat_deps INTERFACE
     "${CMAKE_SOURCE_DIR}/source/projects/shared"
 )
 
@@ -82,7 +91,10 @@ add_library(mlmat_fft STATIC
 )
 add_library(mlmat::fft ALIAS mlmat_fft)
 
-target_include_directories(mlmat_fft PUBLIC
+# bqfft/bqvec are third-party: SYSTEM so warnings from their headers are
+# suppressed, both when compiling their .cpp files and in consumers that
+# include bqfft headers.
+target_include_directories(mlmat_fft SYSTEM PUBLIC
     "${CMAKE_SOURCE_DIR}/source/bqfft"
     "${CMAKE_SOURCE_DIR}/source/bqvec"
 )
