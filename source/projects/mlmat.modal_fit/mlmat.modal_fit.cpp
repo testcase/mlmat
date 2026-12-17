@@ -47,8 +47,10 @@
 #include "../shared/mlmat_modal_physics.hpp"
 
 #include <armadillo>
+#include <array>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifndef MIN_DISCUSSION
@@ -209,7 +211,7 @@ public:
     // matching solve
     attribute<symbol> structure { this, "structure", "auto",
         description {
-            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via getfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, string, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). membrane, plate and circular fit two-parameter lattices: membrane and plate recover the scale and the aspect (height over width, swept square to 4:1); circular recovers the scale and the AIR LOADING -- a real drum head is not a membrane in vacuum, and the enclosed cavity bends the ideal Bessel ratios (the swept strength spans the vacuum ladder to a strongly air-loaded drum, so a real head's deviant partials land on-ladder and get claimed instead of capped). Structure matching needs evidence: a family is only chosen when it claims more partials than twice its parameter count (the one-scalar ladders need 3, the two-parameter families 5), and the two-parameter families pay a small toll in the ranking -- a few partials cannot test a lattice, and when no family clears its bar the recording is re-rung as measured partials with a console explanation (the per-family scores stay in the getfit dictionary)."
+            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via getfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). The string, membrane, plate and circular fit two-parameter lattices: the string recovers the scale and the BENDING INHARMONICITY -- a real wire is not a string without stiffness, and the bending stretches the ideal harmonic ratios (the piano's stretched partials), so a real wire's deviant partials land on-ladder and get claimed instead of capped; membrane and plate recover the scale and the aspect (height over width, swept square to 4:1); circular recovers the scale and the AIR LOADING -- a real drum head is not a membrane in vacuum, and the enclosed cavity bends the ideal Bessel ratios (the swept strength spans the vacuum ladder to a strongly air-loaded drum, so a real head's deviant partials land on-ladder and get claimed instead of capped). Structure matching needs evidence: a family is only chosen when it claims more partials than twice the parameter count its fit actually used (one-parameter fits need 3, the two-parameter lattices 5 -- the string's inharmonicity at its ideal endpoint counts as one), and the two-parameter families pay a small toll sized by the overfitting reach of their second parameter -- a few partials cannot test a lattice, and when no family clears its bar the recording is re-rung as measured partials with a console explanation (the per-family scores stay in the getfit dictionary)."
         },
         range {"partials", "auto", "bar", "beam", "string", "rod", "tube", "membrane", "plate", "circular"},
         setter { MIN_FUNCTION {
@@ -241,13 +243,18 @@ public:
         range {0.01, 100.0}
     };
 
-    // --- the dictionary interface (the same machinery modal~
-    // carries): the INBOUND dictionary pins the fit's physical
-    // parameters (a present key is pinned, an absent one is
-    // fitted freely -- the same schema getfit emits, so a get
-    // fed back reproduces the fit); the tube's sealed key also
-    // selects the stopped variant. the pins are sticky until the
-    // next dictionary
+    // --- the dictionary interface: TWO dictionaries. the fit
+    // message's model dictionary IS the model (present keys
+    // used as-is, absent keys the canonical defaults, the
+    // object solves them directly and the claims merely grade
+    // the result -- the v2.2 edit-and-prune pin semantics were
+    // replaced by this, and the "pins" word retired with them);
+    // the constraints message's SECTIONED dictionary holds
+    // physical constants for the search (a present key is
+    // constrained, an absent one is back-solved or stays
+    // canonical -- the engine's own *_pinned flags); the tube's
+    // sealed key selects the stopped variant in a model
+    // dictionary
     // the shared solve: family + parameters + damping + mode
     // count -> the solved (f, sigma, mass) arrays and the mode
     // shapes. used by matrix_calc's match path AND by
@@ -304,8 +311,13 @@ public:
                 sp.tension = p.tension;
                 sp.density = p.density;
                 sp.area = p.string_area;
-                sp.youngs = 0.0;
-                sp.inertia = 0.0;
+                // the stiffness is live (the stiff-string round):
+                // youngs 0 = the ideal string, and the fit's
+                // back-solve carries the wire's DERIVED inertia
+                // (I = A^2 / 4 pi -- 0 with youngs for the ideal
+                // annotation)
+                sp.youngs = p.youngs;
+                sp.inertia = p.inertia;
                 mlmat::modal::build_string(sp, K, M);
                 solve_err = mlmat::modal::solve_modal(K, M, count,
                     zeta, alpha, beta, solution);
@@ -641,15 +653,45 @@ public:
         // canonical fill announces itself in the console
         bool have_radius = false, have_damping = false;
         bool have_dampalpha = false, have_dampbeta = false;
+        bool have_youngs = false, have_inertia = false;
         if (get1("elements", v)) m.params.elements = static_cast<long>(v);
-        if (get1("length", v)) m.params.length = v;
-        if (get1("tube_length", v)) m.params.tube_length = v;
-        if (get1("youngs", v)) m.params.youngs = v;
+        // the PLAIN names route by structure (the same routing
+        // the constraints sections use): length is the active
+        // family's long dimension -- the tube's pipe; area is its
+        // cross-section -- the string's wire. the qualified
+        // spellings are RETIRED and refused with an announcement,
+        // never a silent no-op
+        if (get1("length", v)) {
+            if (m.family == mlmat::modal::match_family::tube_open
+                || m.family == mlmat::modal::match_family::tube_stopped)
+                m.params.tube_length = v;
+            else
+                m.params.length = v;
+        }
+        if (get1("youngs", v)) { m.params.youngs = v; have_youngs = true; }
         if (get1("tension", v)) m.params.tension = v;
         if (get1("density", v)) m.params.density = v;
-        if (get1("area", v)) m.params.area = v;
-        if (get1("string_area", v)) m.params.string_area = v;
-        if (get1("inertia", v)) m.params.inertia = v;
+        if (get1("area", v)) {
+            if (m.family == mlmat::modal::match_family::string)
+                m.params.string_area = v;
+            else
+                m.params.area = v;
+        }
+        if (get1("tube_length", v)) {
+            cerr << "fit: the key tube_length is retired -- the"
+                    " tube's length is the length key (structure"
+                    " tube routes it); the dictionary was refused."
+                 << endl;
+            return;
+        }
+        if (get1("string_area", v)) {
+            cerr << "fit: the key string_area is retired -- the"
+                    " string's cross-section is the area key"
+                    " (structure string routes it); the dictionary"
+                    " was refused." << endl;
+            return;
+        }
+        if (get1("inertia", v)) { m.params.inertia = v; have_inertia = true; }
         if (get1("radius", v)) { m.params.radius = v; have_radius = true; }
         if (get1("air", v)) { m.params.air = v; m.params.air_pinned = true; }
         if (get1("temperature", v)) m.params.temperature = v;
@@ -676,6 +718,25 @@ public:
                                          // field's 0.01 is the
                                          // tube's bore)
                 filled.push_back("radius 0.2");
+            }
+            if (m.family == mlmat::modal::match_family::string) {
+                // the stiffness defaults to the IDEAL string
+                // (youngs 0): the shared field's 2e11 is the
+                // bar's material, and an inherited stiff wire
+                // would silently detune every model dict
+                if (!have_youngs) {
+                    m.params.youngs = 0.0;
+                    filled.push_back("youngs 0 (the ideal string)");
+                }
+                // absent inertia derives from the wire's (round)
+                // cross-section -- I = A^2 / (4 pi), the fit's own
+                // convention; a getfit round trip carries it and
+                // a hand-typed dict gets the physics for free
+                if (!have_inertia) {
+                    m.params.inertia = mlmat::modal::string_inertia(
+                        m.params.string_area);
+                    filled.push_back("inertia (derived from area)");
+                }
             }
             if (!have_damping) {
                 m.damping_pct = family_default_damping(m.family);
@@ -708,6 +769,222 @@ public:
         // needed); the peaks matrix, when it next arrives, only
         // grades it
         emit_model_now();
+    }
+
+    // --- the CONSTRAINT SECTIONS (the constraints dictionary) --
+    //
+    // per-family held constants for the fit search: a present key
+    // pins its value (the engine's own vocabulary -- the
+    // *_pinned flags; the Max surface is the
+    // constraints/getconstraints pair), the fit back-solves the
+    // rest against it. the "tube" section applies to BOTH sealed
+    // variants (identical pin sets); the array is indexed by
+    // match_family (the enum's own order, bar through circular)
+    std::array<mlmat::modal::pin_section_t, 9> m_pins{};
+
+    // the constraints dictionary: one top-level key per family,
+    // each a sub-dictionary of that family's physical schema.
+    // the dict REPLACES the whole constraint state (an empty one
+    // clears every constraint); unknown keys anywhere refuse the
+    // whole dict -- a hand-authored constraints dictionary must
+    // never silently no-op
+    void apply_pins_dict(max::t_dictionary* d)
+    {
+        if (!d)
+            return;
+        long nk = 0;
+        max::t_symbol** keys = nullptr;
+        if (max::dictionary_getkeys(d, &nk, &keys) != c74::max::MAX_ERR_NONE)
+            return;
+        if (nk == 0) {
+            // count BY VALUE (the dict-API trap)
+            max::dictionary_freekeys(d, nk, keys);
+            m_pins = {};
+            cout << "constraints: cleared (every family back to"
+                    " its canonical defaults)." << endl;
+            emit_status("constraints", { atom(symbol("cleared")) });
+            return;
+        }
+        std::array<mlmat::modal::pin_section_t, 9> next{};
+        bool refused = false;
+        for (long i = 0; i < nk && !refused; ++i) {
+            const std::string nm(keys[i]->s_name);
+            mlmat::modal::match_family fam;
+            if (!mlmat::modal::family_from_name(nm, fam)) {
+                cerr << "constraints: unknown section \"" << nm
+                     << "\" (bar, beam, string, rod, tube, membrane,"
+                        " plate, circular) -- the dictionary was"
+                        " refused." << endl;
+                refused = true;
+                break;
+            }
+            max::t_object* sub = nullptr;
+            if (max::dictionary_getdictionary(d, keys[i], &sub)
+                    != c74::max::MAX_ERR_NONE || !sub) {
+                cerr << "constraints: the " << nm << " section must be a"
+                        " dictionary -- the dictionary was refused."
+                     << endl;
+                refused = true;
+                break;
+            }
+            // the entry handle is t_object*; the key/value calls
+            // take the dictionary type
+            auto* subd = reinterpret_cast<max::t_dictionary*>(sub);
+            long sk = 0;
+            max::t_symbol** skeys = nullptr;
+            std::vector<std::pair<std::string, double>> entries;
+            if (max::dictionary_getkeys(subd, &sk, &skeys)
+                    != c74::max::MAX_ERR_NONE) {
+                cerr << "constraints: the " << nm << " section could not"
+                        " be read -- the dictionary was refused."
+                     << endl;
+                refused = true;
+                break;
+            }
+            for (long s = 0; s < sk; ++s) {
+                long ac = 0;
+                max::t_atom* av = nullptr;
+                if (max::dictionary_getatoms(subd, skeys[s], &ac, &av)
+                        != c74::max::MAX_ERR_NONE || ac == 0) {
+                    cerr << "constraints: the " << nm << " key \""
+                         << skeys[s]->s_name << "\" has no"
+                            " value -- the dictionary was refused."
+                         << endl;
+                    refused = true;
+                    break;
+                }
+                double v = 0.0;
+                if (av[0].a_type == c74::max::A_FLOAT)
+                    v = av[0].a_w.w_float;
+                else if (av[0].a_type == c74::max::A_LONG)
+                    v = static_cast<double>(av[0].a_w.w_long);
+                else {
+                    cerr << "constraints: the " << nm << " key \""
+                         << skeys[s]->s_name << "\" must be a"
+                            " number -- the dictionary was refused."
+                         << endl;
+                    refused = true;
+                    break;
+                }
+                entries.emplace_back(std::string(skeys[s]->s_name), v);
+            }
+            max::dictionary_freekeys(subd, sk, skeys);
+            if (refused)
+                break;
+            mlmat::modal::pin_section_t sec;
+            std::vector<std::string> unknown;
+            if (!mlmat::modal::parse_pin_section(fam, entries, sec,
+                                                 unknown)) {
+                for (const auto& u : unknown)
+                    cerr << "constraints: unknown key \"" << u << "\" in"
+                            " the " << nm << " section (the family's"
+                            " keys are the physical ones getfit"
+                            " reports, plus the damping triple) --"
+                            " the dictionary was refused." << endl;
+                refused = true;
+                break;
+            }
+            next[static_cast<size_t>(fam)] = sec;
+            if (fam == mlmat::modal::match_family::tube_open)
+                next[static_cast<size_t>(
+                    mlmat::modal::match_family::tube_stopped)] = sec;
+        }
+        max::dictionary_freekeys(d, nk, keys);
+        if (refused)
+            return;   // atomic: nothing applied
+        m_pins = next;
+        // the console note + the routable status bus: one line
+        // naming every section and its pinned keys
+        atoms sections;
+        std::ostringstream line;
+        const mlmat::modal::match_family order[] = {
+            mlmat::modal::match_family::bar,
+            mlmat::modal::match_family::beam,
+            mlmat::modal::match_family::string,
+            mlmat::modal::match_family::rod,
+            mlmat::modal::match_family::tube_open,
+            mlmat::modal::match_family::membrane,
+            mlmat::modal::match_family::plate,
+            mlmat::modal::match_family::circular,
+        };
+        for (auto fam : order) {
+            const auto& sec =
+                next[static_cast<size_t>(fam)];
+            if (!sec.any())
+                continue;
+            sections.push_back(atom(symbol(
+                mlmat::modal::family_name(fam))));
+            if (!sections.empty() && sections.size() > 1)
+                line << ", ";
+            line << mlmat::modal::family_name(fam) << " (";
+            const auto ents = mlmat::modal::pin_entries(sec);
+            for (size_t e = 0; e < ents.size(); ++e) {
+                if (e > 0)
+                    line << ", ";
+                line << ents[e].first << " " << ents[e].second;
+            }
+            line << ")";
+        }
+        if (sections.empty()) {
+            cout << "constraints: cleared (every family back to"
+                    " its canonical defaults)." << endl;
+            emit_status("constraints", { atom(symbol("cleared")) });
+        } else {
+            cout << "constraints: " << line.str() << "." << endl;
+            emit_status("constraints", sections);
+        }
+    }
+
+    // getconstraints' dictionary: one sub-dictionary per
+    // constrained family, carrying only the held keys -- the
+    // same grammar the constraints message accepts, so the
+    // dumpout line relays straight back in (the state contract,
+    // fixed name re-registered per call)
+    void emit_pins_dict(max::t_object* x)
+    {
+        std::ostringstream nm;
+        nm << "mlmat_modal_fit_constraints_"
+           << std::hex << reinterpret_cast<std::uintptr_t>(static_cast<void*>(x));
+        max::t_symbol* name = max::gensym(nm.str().c_str());
+        bool existed = false;
+        auto inst = max::dictobj_findregistered_retain(name);
+        if (inst)
+            existed = true;
+        else {
+            inst = max::dictionary_new();
+            inst = max::dictobj_register(inst, &name);
+        }
+        max::dictionary_clear(inst);
+        const mlmat::modal::match_family order[] = {
+            mlmat::modal::match_family::bar,
+            mlmat::modal::match_family::beam,
+            mlmat::modal::match_family::string,
+            mlmat::modal::match_family::rod,
+            mlmat::modal::match_family::tube_open,
+            mlmat::modal::match_family::membrane,
+            mlmat::modal::match_family::plate,
+            mlmat::modal::match_family::circular,
+        };
+        for (auto fam : order) {
+            const auto& sec = m_pins[static_cast<size_t>(fam)];
+            if (!sec.any())
+                continue;
+            max::t_dictionary* sub = max::dictionary_new();
+            for (const auto& e : mlmat::modal::pin_entries(sec)) {
+                max::t_atom a;
+                max::atom_setfloat(&a, static_cast<max::t_atom_float>(e.second));
+                max::dictionary_appendatoms(sub, max::gensym(e.first), 1, &a);
+            }
+            max::dictionary_appenddictionary(inst,
+                max::gensym(mlmat::modal::family_name(fam)),
+                reinterpret_cast<max::t_object*>(sub));
+        }
+        max::t_atom da[2];
+        max::atom_setsym(&da[0], max::gensym("dictionary"));
+        max::atom_setsym(&da[1], name);
+        max::outlet_anything(m_dumpout, max::gensym("constraints"), 2, da);
+        if (existed)
+            max::dictobj_release(inst);
     }
 
     message<> clearmodel { this, "clearmodel",
@@ -748,7 +1025,11 @@ public:
             if (max::atomisdictionary(raw)) {
                 inst = static_cast<max::t_dictionary*>(max::atom_getobj(raw));
             } else {
-                const auto nm = static_cast<symbol>(args[0]);
+                // the STRIPPED first atom (the relayed line is
+                // "fit dictionary <name>" -- args[0] would be the
+                // literal word "dictionary" here; modal~'s
+                // settings round is the verified pattern)
+                const auto nm = static_cast<symbol>(as[0]);
                 inst = max::dictobj_findregistered_retain(nm);
                 if (!inst) {
                     cerr << "fit: no dictionary named \""
@@ -775,6 +1056,52 @@ public:
                 }
             }
             apply_fit_dict(inst);
+            if (retained)
+                max::dictobj_release(inst);
+            return {};
+        }
+    };
+
+    // the constraints dictionary (the fit's held constants): the
+    // same dict grammar as fit -- "constraints dictionary <name>"
+    // (the relayed getconstraints line), a bare registered name,
+    // or a dict object's outlet straight into this inlet
+    message<> constraints_msg { this, "constraints",
+        "Holds physical parameters constant during the fit, per structure family, from a sectioned dictionary. Each top-level key is a structure name whose sub-dictionary constrains that family: present keys are held at their values while the fit back-solves the rest against them, and the accepted keys are the physical ones getfit reports for that family, plus the damping triple. A family without a section stays at the canonical defaults. In auto every candidate family reads its own section, so one dictionary anchors every candidate at once and each section's keys mean what that family means -- the membrane section's density is areal, the bar section's volumetric. Constraining both members of a family's solve pair (a bar's length and youngs, a string's length, tension and youngs, a tube's length and temperature, a membrane's width, height and tension) evaluates that family as given instead of searching it. The dictionary replaces the whole constraint state, and an empty one clears every constraint. An applied model dictionary from the fit message takes precedence while it is applied. The constraints message takes constraints dictionary plus the name (the relayed getconstraints line), a bare registered name, or a dict object's outlet straight into this inlet.",
+        MIN_FUNCTION {
+            if (args.empty())
+                return {};
+            // the relayed line is "constraints dictionary <name>"
+            // (the getconstraints round trip); a bare name is
+            // accepted too
+            atoms as(args);
+            if (as[0].a_type == c74::max::A_SYM
+                && static_cast<symbol>(as[0]) == symbol("dictionary")) {
+                if (as.size() < 2)
+                    return {};
+                as.erase(as.begin());
+            }
+            max::t_dictionary* inst = nullptr;
+            bool retained = false;
+            const auto raw = const_cast<max::t_atom*>(
+                static_cast<const max::t_atom*>(&as[0]));
+            if (max::atomisdictionary(raw)) {
+                inst = static_cast<max::t_dictionary*>(max::atom_getobj(raw));
+            } else {
+                // the STRIPPED first atom (the relayed
+                // getconstraints line is "constraints dictionary
+                // <name>" -- modal~'s settings round is the
+                // verified pattern)
+                const auto nm = static_cast<symbol>(as[0]);
+                inst = max::dictobj_findregistered_retain(nm);
+                if (!inst) {
+                    cerr << "constraints: no dictionary named \""
+                         << std::string(nm) << "\" is registered" << endl;
+                    return {};
+                }
+                retained = true;
+            }
+            apply_pins_dict(inst);
             if (retained)
                 max::dictobj_release(inst);
             return {};
@@ -822,9 +1149,14 @@ public:
         // ranking must match the decision, or a family's own
         // score reads better than the family that beat it)
         auto tolled_score = [&](const mlmat::modal::match_result_t& f) {
-            return f.score + 0.1 * m_last_dist_cap
+            // the USED-parameter toll at the family's own rate
+            // (select_family's decision basis -- the reported
+            // ranking must match the decision, or a family's own
+            // score reads better than the family that beat it)
+            return f.score + mlmat::modal::family_toll_rate(f.family)
+                * m_last_dist_cap
                 * static_cast<double>(
-                    mlmat::modal::family_fit_params(f.family) - 1);
+                    mlmat::modal::family_used_params(f) - 1);
         };
         // best < 0: the evidence bar refused every family (the
         // measured-partials fallback) -- the dict carries the
@@ -866,7 +1198,8 @@ public:
             put("sealed", stopped ? 1.0 : 0.0);
         if (r.family == mlmat::modal::match_family::tube_open
             || r.family == mlmat::modal::match_family::tube_stopped) {
-            put("tube_length", p.tube_length);
+            put("length", p.tube_length);   // the active family's long
+                                            // dimension -- the pipe
             put("radius", p.radius);
             put("temperature", p.temperature);
         } else {
@@ -875,7 +1208,9 @@ public:
             if (r.family == mlmat::modal::match_family::string) {
                 put("tension", p.tension);
                 put("density", p.density);
-                put("string_area", p.string_area);
+                put("area", p.string_area);   // the wire's cross-section
+                put("youngs", p.youngs);      // 0 = the ideal string
+                put("inertia", p.inertia);    // the wire's, derived from area
             } else if (r.family == mlmat::modal::match_family::bar
                 || r.family == mlmat::modal::match_family::beam) {
                 put("youngs", p.youngs);
@@ -1014,6 +1349,17 @@ public:
             } else {
                 cerr << "getfit: no analysis yet (send the tracked peaks matrix first)." << endl;
             }
+            return {};
+        }
+    };
+
+    // getconstraints: the constraint state out the dumpout, the
+    // same state contract as getfit (self-recalling -- the line
+    // relays straight back into the inlet)
+    message<> getconstraints_msg { this, "getconstraints",
+        "Reports the current constraint sections out the dumpout as one dictionary, emitted as constraints dictionary followed by the registered name. One sub-dictionary per constrained family carrying only its held keys -- the same grammar the constraints message accepts, so the line relays straight back into the inlet to recall or stores through a coll. A state with no constraints reports an empty dictionary, which recalls as a clear. The registered name is fixed per object and re-registered on every getconstraints, so copy it into your own named dict to keep a version.",
+        MIN_FUNCTION {
+            emit_pins_dict(min::object_base::maxobj());
             return {};
         }
     };
@@ -1297,6 +1643,13 @@ public:
                     }
                     if (fam == mlmat::modal::match_family::membrane)
                         canon.density = 0.2;
+                    // the CONSTRAINT SECTIONS (the constraints
+                    // dictionary): the family's present keys held
+                    // constant + the back-solve routing flags --
+                    // the engine's own machinery, only ever fed
+                    // canonicals before this
+                    mlmat::modal::apply_pin_section(
+                        m_pins[static_cast<size_t>(fam)], canon);
                     fits.push_back(
                         mlmat::modal::fit_structure(fam, rows, canon, cfg));
                 }
@@ -1433,7 +1786,7 @@ public:
                         ? static_cast<long>(out_grid_x * out_grid_y) : 128;
                     n_grid_x = static_cast<long>(out_grid_x);
                     n_grid_y = static_cast<long>(out_grid_y);
-                    const struct Solved { std::vector<double> freqs, sigmas, masses; };
+                    struct Solved { std::vector<double> freqs, sigmas, masses; };
                     Solved solution;
                     solution.freqs = sol_f;
                     solution.sigmas = sol_s;
@@ -1757,6 +2110,7 @@ public:
                 if (pr.density <= 0.0 || pr.tension <= 0.0
                     || (fam_sel != mlmat::modal::match_family::membrane
                         && fam_sel != mlmat::modal::match_family::circular
+                        && fam_sel != mlmat::modal::match_family::string
                         && pr.youngs <= 0.0))
                     cerr << "mlmat.modal_fit: WARNING -- the fit"
                             " back-solved a non-positive physical"

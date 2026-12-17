@@ -339,36 +339,119 @@ static void match_tests()
               " -- the fit refuses (no lattice threading)");
     }
 
-    // the marimba precedent survives: three partials at string
-    // ladder modes 1, 4, 12 (a genuinely sparse but honest
-    // spectrum) -- the one-scalar bar is 3 and string clears it
+    // the marimba precedent survives after all (the used-params
+    // accounting): the string's inharmonicity at its IDEAL
+    // endpoint exercised nothing, so a sparse harmonic spectrum
+    // names the string as before; three partials at string modes
+    // 1, 4, 12 clear the one-parameter bar. genuinely stretched
+    // sparse spectra sit under the two-parameter bar and refuse
     {
         const double f1 = 400.0;
         const auto q = family_ladder(match_family::string, 24);
-        std::vector<fit_track_t> rows;
-        const int modes[] = { 0, 3, 11 };
-        for (int i = 0; i < 3; ++i)
-            rows.push_back(mrow(f1 * q[modes[i]],
-                                2.0 * pi * 0.001 * f1 * q[modes[i]],
-                                1.0 / (1.0 + i)));
         fit_config_t cfg;
         cfg.max_modes = 24;
         cfg.match_tolerance = 0.02;
+        const double cap = std::pow(std::log(1.0
+            + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
+        {
+            std::vector<fit_track_t> rows;
+            const int modes[] = { 0, 3, 11 };
+            for (int i = 0; i < 3; ++i)
+                rows.push_back(mrow(f1 * q[modes[i]],
+                                    2.0 * pi * 0.001 * f1 * q[modes[i]],
+                                    1.0 / (1.0 + i)));
+            std::vector<match_result_t> fits;
+            fits.push_back(fit_structure(match_family::string, rows,
+                                        structure_params_t{}, cfg));
+            fits.push_back(fit_structure(match_family::bar, rows,
+                                         structure_params_t{}, cfg));
+            fits.push_back(fit_structure(match_family::circular, rows,
+                                         structure_params_t{}, cfg));
+            const long sel = select_family(fits, cap);
+            check(sel >= 0
+                  && fits[static_cast<size_t>(sel)].family
+                      == match_family::string,
+                  "selection: the sparse harmonic string clears the"
+                  " used-parameter bar and wins");
+        }
+        // a genuinely STRETCHED sparse spectrum: the floor-B
+        // string cannot claim the stretched partials and the
+        // B-fit's two parameters sit under their bar -- refused
+        {
+            const auto qs = family_ladder(match_family::string, 24, 1.0,
+                                          1.0e-2);
+            std::vector<fit_track_t> rows;
+            const int modes[] = { 0, 3, 11 };
+            for (int i = 0; i < 3; ++i)
+                rows.push_back(mrow(f1 * qs[modes[i]], 2.0, 1.0));
+            std::vector<match_result_t> fits;
+            fits.push_back(fit_structure(match_family::string, rows,
+                                        structure_params_t{}, cfg));
+            fits.push_back(fit_structure(match_family::rod, rows,
+                                         structure_params_t{}, cfg));
+            fits.push_back(fit_structure(match_family::bar, rows,
+                                         structure_params_t{}, cfg));
+            check(select_family(fits, cap) < 0,
+                  "selection: the sparse stretched spectrum is under"
+                  " the two-parameter bar -- refused");
+        }
+        // five partials at string modes 1, 4, 8, 12, 16: the
+        // string clears its bar and wins
+        {
+            std::vector<fit_track_t> rows;
+            const int modes[] = { 0, 3, 7, 11, 15 };
+            for (int i = 0; i < 5; ++i)
+                rows.push_back(mrow(f1 * q[modes[i]],
+                                    2.0 * pi * 0.001 * f1 * q[modes[i]],
+                                    1.0 / (1.0 + i)));
+            std::vector<match_result_t> fits;
+            fits.push_back(fit_structure(match_family::string, rows,
+                                        structure_params_t{}, cfg));
+            fits.push_back(fit_structure(match_family::bar, rows,
+                                         structure_params_t{}, cfg));
+            const long sel = select_family(fits, cap);
+            check(sel >= 0
+                  && fits[static_cast<size_t>(sel)].family
+                      == match_family::string,
+                  "selection: five partials clear the string's"
+                  " two-parameter bar and it wins");
+        }
+    }
+
+    // THE GUITAR REGRESSION (the user's field evidence for the
+    // used-params round): a real wire's stretch beat the rod's
+    // contained harmonic ladder by 10x on the RAW score, and the
+    // 2d-sized toll drowned it at 900x. the string's toll rate is
+    // a thousandth now -- its inharmonicity's reach is a fraction
+    // of a percent on the upper partials, not a lattice reshape
+    {
+        const double B = 1.0e-4;   // a piano wire's stretch
+        const auto q = family_ladder(match_family::string, 12, 1.0, B);
+        const double f1 = 300.0;
+        std::vector<fit_track_t> rows;
+        for (size_t i = 0; i < q.size(); ++i)
+            rows.push_back(mrow(f1 * q[i], 2.0, 1.0));
+        fit_config_t cfg;   // the loose default tolerance
         std::vector<match_result_t> fits;
         fits.push_back(fit_structure(match_family::string, rows,
-                                    structure_params_t{}, cfg));
-        fits.push_back(fit_structure(match_family::bar, rows,
                                      structure_params_t{}, cfg));
-        fits.push_back(fit_structure(match_family::circular, rows,
+        fits.push_back(fit_structure(match_family::rod, rows,
                                      structure_params_t{}, cfg));
         const double cap = std::pow(std::log(1.0
             + std::max(1.0e-6, cfg.match_tolerance)), 2.0);
         const long sel = select_family(fits, cap);
-        check(sel == 0
+        check(sel >= 0
               && fits[static_cast<size_t>(sel)].family
-                     == match_family::string,
-              "selection: the marimba's 3-partial string fit"
-              " clears its evidence bar and wins");
+                  == match_family::string,
+              "guitar: the stretched wire beats the rod's"
+              " contained ladder through the sized toll");
+        // and the accounting: the B-fit used two parameters, the
+        // ideal-endpoint fit used one
+        const auto& rs = fits[0];
+        check(rs.params.youngs > 0.0,
+              "guitar: the stretched fit carries the wire's youngs");
+        check(family_used_params(rs) == 2,
+              "guitar: a B-moved fit used two parameters");
     }
 
     // the toll prices flexibility without breaking genuine 2d
@@ -574,6 +657,379 @@ static void match_tests()
         check(rst.score <= ro.score + 1.0e-6, "tube: stopped at least ties open");
         check_close(rst.f1, f1, 1.0e-6, "tube: stopped f1 recovered");
         check_close(ro.f1, f1, 1.0e-6, "tube: open f1 recovered (the tie)");
+    }
+
+    // ---- THE PIN SECTIONS (the pins dictionary's per-family
+    // grammar): parse, overlay, and the fit behavior -- the
+    // section layer over the engine's flag machinery (the
+    // object-side dict traversal is Max-only; the parse/apply/
+    // fit math is here) ----
+    {
+        // parse: the string section accepts its physical schema
+        // (ONE vocabulary: the wire's cross-section is the area
+        // key, routed) and refuses anything else
+        {
+            pin_section_t sec;
+            std::vector<std::string> unknown;
+            const std::vector<std::pair<std::string, double>> entries = {
+                { "length", 0.35 }, { "density", 7850.0 },
+                { "area", 5.0e-7 }, { "colour", 1.0 },
+            };
+            check(!parse_pin_section(match_family::string, entries, sec,
+                                     unknown),
+                  "pins parse: unknown key refuses");
+            check(unknown.size() == 1 && unknown[0] == "colour",
+                  "pins parse: the unknown key is reported");
+            check(sec.has_length && sec.has_density && sec.has_string_area,
+                  "pins parse: the present keys parsed before the refusal");
+            check(parse_pin_section(match_family::string,
+                                    { { "youngs", 2.0e11 } }, sec, unknown),
+                  "pins parse: the string accepts a pinned youngs (the stiffness)");
+            check(sec.has_youngs && sec.params.youngs == 2.0e11,
+                  "pins parse: the pinned youngs holds");
+            check(!parse_pin_section(match_family::string,
+                                      { { "string_area", 5.0e-7 } }, sec, unknown),
+                  "pins parse: the retired string_area spelling refused");
+            check(!parse_pin_section(match_family::string,
+                                      { { "width", 0.5 } }, sec, unknown),
+                  "pins parse: width refused in a string section");
+            // the ROUTED area: the string's wire cross-section
+            check(parse_pin_section(match_family::string,
+                                    { { "area", 5.0e-7 } }, sec, unknown),
+                  "pins parse: the string's area routes");
+            check(sec.has_string_area && !sec.has_area
+                      && sec.params.string_area == 5.0e-7,
+                  "pins parse: the wire's field holds the value");
+            const auto sent = pin_entries(sec);
+            check(sent.size() == 1 && std::string(sent[0].first) == "area",
+                  "pins entries: the string reports the plain area name");
+            // the tube's key set: both variants accept it, the
+            // pipe's length ROUTED to the tube's own field
+            check(parse_pin_section(match_family::tube_open,
+                                    { { "length", 0.9 } }, sec, unknown),
+                  "pins parse: the tube section parses (open)");
+            check(parse_pin_section(match_family::tube_stopped,
+                                    { { "length", 0.9 } }, sec, unknown),
+                  "pins parse: the tube section parses (stopped)");
+            check(sec.has_tube_length && !sec.has_length
+                      && sec.params.tube_length == 0.9,
+                  "pins parse: the pipe's field holds the routed length");
+            // BEFORE the refused parse below -- a refusal resets
+            // the section (atomic), and pin_entries would read
+            // the cleared state
+            const auto tent = pin_entries(sec);
+            check(tent.size() == 1 && std::string(tent[0].first) == "length",
+                  "pins entries: the tube reports the plain length name");
+            check(!parse_pin_section(match_family::tube_open,
+                                     { { "tube_length", 0.9 } }, sec, unknown),
+                  "pins parse: the retired tube_length spelling refused");
+            // pin_entries carries only the pinned keys
+            parse_pin_section(match_family::bar,
+                               { { "youngs", 1.97e11 }, { "density", 7850.0 } },
+                               sec, unknown);
+            const auto ents = pin_entries(sec);
+            check(ents.size() == 2 && std::string(ents[0].first) == "youngs"
+                      && std::string(ents[1].first) == "density",
+                  "pins entries: only the pinned keys, in order");
+        }
+        // the string at a pinned length recovers its tension
+        // (the -222 C class of canonical-anchor nonsense cured);
+        // the search itself is untouched by partial pins
+        {
+            const double L = 0.35, T = 600.0, rho = 7850.0, sa = 5.0e-7;
+            const double f1 = std::sqrt(T / (rho * sa)) / (2.0 * L);
+            std::vector<fit_track_t> rows;
+            for (int i = 1; i <= 6; ++i)
+                rows.push_back(mrow(f1 * i, 2.0, 1.0));
+            fit_config_t cfg;
+            pin_section_t sec;
+            std::vector<std::string> unknown;
+            check(parse_pin_section(match_family::string,
+                                    { { "length", L }, { "density", rho },
+                                      { "area", sa } },
+                                    sec, unknown),
+                  "pins string: the section parses");
+            structure_params_t canon;
+            apply_pin_section(sec, canon);
+            check(canon.length_pinned && canon.length == L,
+                  "pins string: the routing flag");
+            match_result_t r = fit_structure(match_family::string, rows,
+                                             canon, cfg);
+            check_close(r.params.tension, T, 1.0e-6,
+                        "pins string: tension recovered at the pinned length");
+            check_close(r.params.length, L, 1.0e-12,
+                        "pins string: the length holds");
+            // vs the unpinned fit: the same spectrum, the
+            // canonical length, the tension absorbing the scale
+            // -- but f1 and score IDENTICAL (partial pins never
+            // touch the search)
+            match_result_t r0 = fit_structure(match_family::string, rows,
+                                              structure_params_t{}, cfg);
+            check_close(r.f1, r0.f1, 1.0e-9,
+                        "pins string: f1 unchanged by pins");
+            check_close(r.score, r0.score, 1.0e-9,
+                        "pins string: score unchanged by pins");
+            check_close(r0.params.length, 0.6, 1.0e-12,
+                        "pins string: the unpinned fit keeps the canonical");
+        }
+        // the tube at a pinned tube_length: temperature solved
+        // against the real pipe
+        {
+            const double Lt = 0.9;
+            const double c = 331.3 + 0.606 * 20.0;
+            const double f1 = c / (2.0 * Lt);
+            std::vector<fit_track_t> rows;
+            for (int i = 1; i <= 5; ++i)
+                rows.push_back(mrow(f1 * i, 2.0, 1.0));
+            fit_config_t cfg;
+            pin_section_t sec;
+            std::vector<std::string> unknown;
+            check(parse_pin_section(match_family::tube_open,
+                                     { { "length", Lt } }, sec, unknown),
+                  "pins tube: the section parses");
+            structure_params_t canon;
+            apply_pin_section(sec, canon);
+            // the engine's routing: the tube's length pin lives
+            // in length_pinned (the struct's own convention)
+            check(canon.length_pinned && !canon.temperature_pinned,
+                  "pins tube: the routing flag, temperature free");
+            match_result_t r = fit_structure(match_family::tube_open, rows,
+                                             canon, cfg);
+            check_close(r.params.temperature, 20.0, 1.0e-6,
+                        "pins tube: temperature solved at the pinned length");
+            check_close(r.params.tube_length, Lt, 1.0e-12,
+                        "pins tube: the length holds");
+        }
+        // the fully pinned bar (both members of the solve pair):
+        // an evaluation, not a search
+        {
+            std::vector<fit_track_t> rows;
+            const double f1 = 500.0;
+            const auto q = family_ladder(match_family::bar, 5);
+            for (size_t i = 0; i < 5; ++i)
+                rows.push_back(mrow(f1 * q[i], 3.0, 1.0));
+            fit_config_t cfg;
+            pin_section_t sec;
+            std::vector<std::string> unknown;
+            check(parse_pin_section(match_family::bar,
+                                    { { "length", 0.6 },
+                                      { "youngs", 1.97e11 } },
+                                    sec, unknown),
+                  "pins bar: the section parses");
+            structure_params_t canon;
+            apply_pin_section(sec, canon);
+            match_result_t r = fit_structure(match_family::bar, rows,
+                                             canon, cfg);
+            check(r.evaluated, "pins bar: fully pinned = evaluation");
+            check_close(r.f1, evaluate_f1(match_family::bar, canon), 1.0e-12,
+                        "pins bar: the evaluated f1 is the parameter ladder");
+        }
+        // the membrane at a pinned width: the aspect search still
+        // runs, the back-solve derives the height, and the solve
+        // is self-consistent
+        {
+            const double f1 = 190.0;
+            const auto lad = family_ladder(match_family::membrane, 12, 0.5);
+            std::vector<fit_track_t> rows;
+            for (size_t i = 0; i < lad.size(); ++i)
+                rows.push_back(mrow(f1 * lad[i], 3.0, 1.0));
+            fit_config_t cfg;
+            pin_section_t sec;
+            std::vector<std::string> unknown;
+            check(parse_pin_section(match_family::membrane,
+                                     { { "width", 0.36 },
+                                       { "density", 0.2 } },
+                                     sec, unknown),
+                  "pins membrane: the section parses");
+            structure_params_t canon;
+            apply_pin_section(sec, canon);
+            match_result_t r = fit_structure(match_family::membrane, rows,
+                                             canon, cfg);
+            check(!r.evaluated, "pins membrane: width alone still searches");
+            check_close(r.params.width, 0.36, 1.0e-12,
+                        "pins membrane: the width holds");
+            check_close(evaluate_f1(match_family::membrane, r.params),
+                        r.f1, 1.0e-9,
+                        "pins membrane: the back-solve is self-consistent");
+            // the score is the search's alone
+            match_result_t r0 = fit_structure(match_family::membrane, rows,
+                                              structure_params_t{}, cfg);
+            check_close(r.score, r0.score, 1.0e-9,
+                        "pins membrane: score unchanged by pins");
+        }
+        // the circular's air pin skips the sweep; the radius pin
+        // anchors the tension back-solve
+        {
+            const double f1 = 82.0;
+            const auto lad = family_ladder(match_family::circular, 8, 1.0,
+                                           0.5);
+            std::vector<fit_track_t> rows;
+            for (size_t i = 0; i < lad.size(); ++i)
+                rows.push_back(mrow(f1 * lad[i], 3.0, 1.0));
+            fit_config_t cfg;
+            pin_section_t sec;
+            std::vector<std::string> unknown;
+            check(parse_pin_section(match_family::circular,
+                                     { { "air", 0.5 }, { "radius", 0.18 },
+                                       { "density", 0.25 } },
+                                     sec, unknown),
+                  "pins circular: the section parses");
+            structure_params_t canon;
+            apply_pin_section(sec, canon);
+            match_result_t r = fit_structure(match_family::circular, rows,
+                                             canon, cfg);
+            check_close(r.params.air, 0.5, 1.0e-12,
+                        "pins circular: the pinned air holds exactly");
+            check_close(r.params.radius, 0.18, 1.0e-12,
+                        "pins circular: the radius holds");
+            check_close(evaluate_f1(match_family::circular, r.params),
+                        r.f1, 1.0e-9,
+                        "pins circular: the tension back-solve is consistent");
+        }
+        // the damping pin: the section's damping skips the
+        // least-squares fit
+        {
+            const double f1 = 300.0;
+            std::vector<fit_track_t> rows;
+            for (int i = 1; i <= 6; ++i)
+                rows.push_back(mrow(f1 * i, 2.0, 1.0));
+            fit_config_t cfg;
+            pin_section_t sec;
+            std::vector<std::string> unknown;
+            check(parse_pin_section(match_family::string,
+                                     { { "damping", 1.5 } }, sec, unknown),
+                  "pins damping: the section parses");
+            structure_params_t canon;
+            apply_pin_section(sec, canon);
+            match_result_t r = fit_structure(match_family::string, rows,
+                                             canon, cfg);
+            check_close(r.damping_pct, 1.5, 1.0e-12,
+                        "pins damping: the pinned damping holds");
+        }
+    }
+
+    // ---- THE STIFF STRING (the piano round): the inharmonic
+    // ladder, the sweep, the pinned-youngs fixed point, and the
+    // ideal endpoint. the pinned-pinned stiff string is EXACT:
+    // f_n = (n/2L) sqrt(T/mu) sqrt(1 + B n^2), B = pi^2 E I /(T L^2)
+    // with the wire's I = A^2 / (4 pi) ----
+    {
+        // the ladder: the stretched ratios
+        {
+            const double B = 1.0e-4;
+            const auto q = family_ladder(match_family::string, 5, 1.0, B);
+            check_close(q[0], 1.0, 1.0e-12, "stiff: r1 normalized");
+            check_close(q[1], 2.0 * std::sqrt(1.0 + B * 4.0)
+                             / std::sqrt(1.0 + B), 1.0e-12,
+                        "stiff: the 2nd partial stretched");
+            check_close(q[4], 5.0 * std::sqrt(1.0 + B * 25.0)
+                             / std::sqrt(1.0 + B), 1.0e-12,
+                        "stiff: the 5th partial stretched");
+            // B = 0: the ideal harmonic ladder the family shipped with
+            const auto q0 = family_ladder(match_family::string, 5, 1.0, 0.0);
+            check_close(q0[4], 5.0, 1.0e-12, "stiff: B=0 is the ideal ladder");
+        }
+        // evaluate_f1 carries the sqrt(1+B) factor
+        {
+            structure_params_t p;
+            p.density = 7850.0;
+            p.string_area = 5.0e-7;
+            p.length = 0.65;
+            p.tension = 600.0;
+            p.youngs = 1.291e11;
+            const double B = string_stiff_b(p.youngs, p.string_area,
+                                            p.tension, p.length);
+            const double f_ideal = std::sqrt(p.tension
+                / (p.density * p.string_area)) / (2.0 * p.length);
+            check_close(evaluate_f1(match_family::string, p),
+                        f_ideal * std::sqrt(1.0 + B), 1.0e-9,
+                        "stiff: evaluate_f1 stretches by sqrt(1+B)");
+            p.youngs = 0.0;   // the ideal annotation
+            check_close(evaluate_f1(match_family::string, p), f_ideal, 1.0e-12,
+                        "stiff: youngs 0 evaluates ideal");
+        }
+        // the two-parameter fit: a piano wire's stretched partials
+        // recover B, the tension and the youngs
+        {
+            const double rho = 7850.0, A = 5.0e-7, L = 0.65, T = 600.0;
+            const double B = 1.0e-4;
+            const double E = B * T * L * L
+                / (pi * pi * string_inertia(A));
+            const double f1 = std::sqrt(T / (rho * A)) / (2.0 * L)
+                * std::sqrt(1.0 + B);
+            const auto lad = family_ladder(match_family::string, 12, 1.0, B);
+            std::vector<fit_track_t> rows;
+            for (size_t i = 0; i < lad.size(); ++i)
+                rows.push_back(mrow(f1 * lad[i], 2.0, 1.0));
+            fit_config_t cfg;
+            structure_params_t canon;
+            canon.density = rho;
+            canon.string_area = A;
+            canon.length = L;
+            canon.length_pinned = true;
+            match_result_t r = fit_structure(match_family::string, rows,
+                                             canon, cfg);
+            check_close(r.f1, f1, 1.0e-4, "stiff: f1 recovered");
+            // the tension at the FITTED inharmonicity
+            check_close(r.params.tension, T, 1.0e-3,
+                        "stiff: tension recovered at the fitted B");
+            check_close(r.params.youngs, E, 5.0e-3,
+                        "stiff: the implied youngs recovered");
+            check(r.params.youngs > 1.0e9 && r.params.inertia > 0.0,
+                  "stiff: the wire's youngs and inertia emitted");
+            // the pinned youngs: the fixed point (no sweep), the
+            // tension solved through the closed form
+            structure_params_t pins;
+            pins.density = rho;
+            pins.string_area = A;
+            pins.length = L;
+            pins.length_pinned = true;
+            pins.youngs = E;
+            pins.youngs_pinned = true;
+            match_result_t rp = fit_structure(match_family::string, rows,
+                                              pins, cfg);
+            check_close(rp.params.tension, T, 1.0e-3,
+                        "stiff: the pinned youngs solves the tension");
+            check_close(rp.f1, f1, 1.0e-6,
+                        "stiff: the pinned youngs keeps f1");
+            // fully pinned: the exact evaluation
+            pins.tension = T;
+            pins.tension_pinned = true;
+            match_result_t re = fit_structure(match_family::string, rows,
+                                               pins, cfg);
+            check(re.evaluated, "stiff: length+tension+youngs = evaluation");
+            check_close(re.f1, evaluate_f1(match_family::string, pins),
+                        1.0e-12, "stiff: the evaluated f1 is the parameters'");
+        }
+        // the ideal endpoint: a harmonic spectrum reports the IDEAL
+        // annotation (youngs 0, inertia 0), not a rubber band
+        {
+            const double rho = 7850.0, A = 5.0e-7, L = 0.65, T = 600.0;
+            const double f1 = std::sqrt(T / (rho * A)) / (2.0 * L);
+            std::vector<fit_track_t> rows;
+            for (int i = 1; i <= 8; ++i)
+                rows.push_back(mrow(f1 * i, 2.0, 1.0));
+            fit_config_t cfg;
+            structure_params_t canon;
+            canon.density = rho;
+            canon.string_area = A;
+            canon.length = L;
+            canon.length_pinned = true;
+            match_result_t r = fit_structure(match_family::string, rows,
+                                             canon, cfg);
+            check(r.params.youngs == 0.0 && r.params.inertia == 0.0,
+                  "stiff: the ideal endpoint carries the ideal annotation");
+            check(family_used_params(r) == 1,
+                  "stiff: the ideal endpoint used one parameter");
+            check_close(r.params.tension, T, 1.0e-6,
+                        "stiff: the ideal endpoint recovers the tension");
+        }
+        // the evidence bar: the string is a two-parameter family
+        // intrinsically, and its used count follows the fit
+        check(family_fit_params(match_family::string) == 2,
+              "stiff: the string is a two-parameter family");
+        check(family_toll_rate(match_family::string) < 0.1,
+              "stiff: the string's toll is sized to its reach");
     }
 }
 

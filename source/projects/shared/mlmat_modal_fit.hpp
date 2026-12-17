@@ -491,7 +491,24 @@ inline std::vector<double> family_ladder(match_family fam, size_t n,
     std::vector<double> q;
     q.reserve(n);
     switch (fam) {
-        case match_family::string:
+        case match_family::string: {
+            // THE INHARMONIC LADDER (the stiff-string round): a
+            // real wire is not a string without stiffness -- the
+            // bending stretches the ideal harmonic ratios (the
+            // piano's stretched partials), and the pinned-pinned
+            // stiff string is EXACT: f_n = (n/2L) sqrt(T/mu)
+            // sqrt(1 + B n^2) with B = pi^2 E I / (T L^2) the
+            // inharmonicity coefficient (the air parameter slot
+            // carries B here; 0 = the ideal harmonic ladder the
+            // family shipped with)
+            const double B = std::max(0.0, air);
+            const double b1 = std::sqrt(1.0 + B);
+            for (size_t i = 1; i <= n; ++i) {
+                const double fi = static_cast<double>(i);
+                q.push_back(fi * std::sqrt(1.0 + B * fi * fi) / b1);
+            }
+            break;
+        }
         case match_family::rod:
         case match_family::tube_open:
             for (size_t i = 1; i <= n; ++i)
@@ -572,6 +589,245 @@ struct structure_params_t {
     double dampbeta_pct = -1.0;
 };
 
+/// one family's pin section -- the constraints dictionary's
+/// per-family sub-dictionary (the engine's own vocabulary is
+/// pins -- the *_pinned flags; the Max surface is the
+/// constraints message). a PRESENT key pins its value (the fit
+/// holds it instead of the canonical default); the solve-pair
+/// fields additionally set the back-solve routing flags (the
+/// struct's own *_pinned machinery, engine-ready). the parse
+/// is family-aware: the accepted key set is the PHYSICAL
+/// schema getfit emits for that family (plus the damping
+/// triple), ONE vocabulary routed at this boundary -- the
+/// section's length is the active family's long dimension (the
+/// tube's pipe, routed to tube_length + the length_pinned
+/// flag, the engine's own convention), and its area is the
+/// active family's cross-section (the string's wire, routed
+/// to string_area) -- and circular's radius takes the routing
+/// flag while the tube's bore is a plain anchor (never
+/// back-solved)
+struct pin_section_t {
+    structure_params_t params;   ///< the present keys' values
+    bool has_length = false;
+    bool has_youngs = false;
+    bool has_tension = false;
+    bool has_temperature = false;
+    bool has_density = false;
+    bool has_area = false;
+    bool has_inertia = false;
+    bool has_string_area = false;
+    bool has_tube_length = false;
+    bool has_radius = false;
+    bool has_width = false;
+    bool has_height = false;
+    bool has_thickness = false;
+    bool has_poisson = false;
+    bool has_air = false;
+    bool has_elements = false;
+    bool has_damping = false;
+    bool has_dampalpha = false;
+    bool has_dampbeta = false;
+
+    bool any() const
+    {
+        return has_length || has_youngs || has_tension
+            || has_temperature || has_density || has_area
+            || has_inertia || has_string_area || has_tube_length
+            || has_radius || has_width || has_height
+            || has_thickness || has_poisson || has_air
+            || has_elements || has_damping || has_dampalpha
+            || has_dampbeta;
+    }
+};
+
+/// parse one family's section from ordered (key, value) entries
+/// (the object side extracts them from the Max sub-dictionary).
+/// present keys land in out; keys that are not part of the
+/// family's physical schema land in unknown and the parse
+/// returns false -- a hand-authored pin dict must not silently
+/// no-op, so the caller refuses the whole dictionary on any
+/// unknown key
+inline bool parse_pin_section(match_family fam,
+                               const std::vector<std::pair<std::string,
+                                                          double>>& entries,
+                               pin_section_t& out,
+                               std::vector<std::string>& unknown)
+{
+    out = pin_section_t{};
+    bool ok = true;
+    for (const auto& e : entries) {
+        const std::string& k = e.first;
+        const double v = e.second;
+        // the damping triple: every family (getfit emits it; the
+        // engine's contract -- >= 0 pins, absent = the fit)
+        if (k == "damping") {
+            out.params.damping_pct = v;
+            out.has_damping = true;
+            continue;
+        }
+        if (k == "dampalpha") {
+            out.params.dampalpha_pct = v;
+            out.has_dampalpha = true;
+            continue;
+        }
+        if (k == "dampbeta") {
+            out.params.dampbeta_pct = v;
+            out.has_dampbeta = true;
+            continue;
+        }
+        bool known = false;
+        switch (fam) {
+            case match_family::bar:
+            case match_family::beam:
+                known = true;
+                if (k == "length") { out.params.length = v; out.has_length = true; }
+                else if (k == "youngs") { out.params.youngs = v; out.has_youngs = true; }
+                else if (k == "density") { out.params.density = v; out.has_density = true; }
+                else if (k == "area") { out.params.area = v; out.has_area = true; }
+                else if (k == "inertia") { out.params.inertia = v; out.has_inertia = true; }
+                else if (k == "elements") { out.params.elements = static_cast<long>(v); out.has_elements = true; }
+                else known = false;
+                break;
+            case match_family::string:
+                known = true;
+                if (k == "length") { out.params.length = v; out.has_length = true; }
+                else if (k == "tension") { out.params.tension = v; out.has_tension = true; }
+                else if (k == "density") { out.params.density = v; out.has_density = true; }
+                else if (k == "area") {   // the wire's cross-section, routed
+                    out.params.string_area = v;
+                    out.has_string_area = true;
+                }
+                else if (k == "youngs") {   // the stiffness (0 = ideal): a
+                    // pinned youngs pins the inharmonicity through
+                    // the physics instead of sweeping it
+                    out.params.youngs = v;
+                    out.has_youngs = true;
+                }
+                else if (k == "elements") { out.params.elements = static_cast<long>(v); out.has_elements = true; }
+                else known = false;
+                break;
+            case match_family::rod:
+                known = true;
+                if (k == "length") { out.params.length = v; out.has_length = true; }
+                else if (k == "youngs") { out.params.youngs = v; out.has_youngs = true; }
+                else if (k == "density") { out.params.density = v; out.has_density = true; }
+                else if (k == "area") { out.params.area = v; out.has_area = true; }
+                else if (k == "elements") { out.params.elements = static_cast<long>(v); out.has_elements = true; }
+                else known = false;
+                break;
+            case match_family::tube_open:
+            case match_family::tube_stopped:
+                known = true;
+                if (k == "length") {   // the pipe, routed to the tube's
+                    // own field + the engine's routing flag
+                    out.params.tube_length = v;
+                    out.has_tube_length = true;
+                }
+                else if (k == "radius") { out.params.radius = v; out.has_radius = true; }
+                else if (k == "temperature") { out.params.temperature = v; out.has_temperature = true; }
+                else known = false;
+                break;
+            case match_family::membrane:
+                known = true;
+                if (k == "width") { out.params.width = v; out.has_width = true; }
+                else if (k == "height") { out.params.height = v; out.has_height = true; }
+                else if (k == "tension") { out.params.tension = v; out.has_tension = true; }
+                else if (k == "density") { out.params.density = v; out.has_density = true; }
+                else known = false;
+                break;
+            case match_family::plate:
+                known = true;
+                if (k == "width") { out.params.width = v; out.has_width = true; }
+                else if (k == "height") { out.params.height = v; out.has_height = true; }
+                else if (k == "thickness") { out.params.thickness = v; out.has_thickness = true; }
+                else if (k == "youngs") { out.params.youngs = v; out.has_youngs = true; }
+                else if (k == "density") { out.params.density = v; out.has_density = true; }
+                else if (k == "poisson") { out.params.poisson = v; out.has_poisson = true; }
+                else known = false;
+                break;
+            case match_family::circular:
+                known = true;
+                if (k == "radius") { out.params.radius = v; out.has_radius = true; }
+                else if (k == "tension") { out.params.tension = v; out.has_tension = true; }
+                else if (k == "density") { out.params.density = v; out.has_density = true; }
+                else if (k == "air") { out.params.air = v; out.has_air = true; }
+                else known = false;
+                break;
+        }
+        if (!known) {
+            unknown.push_back(k);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+/// overlay one family's parsed section onto the fit's canonical
+/// params (mutates p): present keys' values + the back-solve
+/// routing flags. family-blind -- the tube's radius sets
+/// radius_pinned too, which the engine ignores for the tube (the
+/// bore is never back-solved), harmless by construction
+inline void apply_pin_section(const pin_section_t& pins, structure_params_t& p)
+{
+    if (pins.has_length) { p.length = pins.params.length; p.length_pinned = true; }
+    if (pins.has_youngs) { p.youngs = pins.params.youngs; p.youngs_pinned = true; }
+    if (pins.has_tension) { p.tension = pins.params.tension; p.tension_pinned = true; }
+    if (pins.has_temperature) {
+        p.temperature = pins.params.temperature;
+        p.temperature_pinned = true;
+    }
+    if (pins.has_tube_length) {
+        p.tube_length = pins.params.tube_length;
+        p.length_pinned = true;   // the engine's tube routing flag
+    }
+    if (pins.has_radius) { p.radius = pins.params.radius; p.radius_pinned = true; }
+    if (pins.has_width) { p.width = pins.params.width; p.width_pinned = true; }
+    if (pins.has_height) { p.height = pins.params.height; p.height_pinned = true; }
+    if (pins.has_air) { p.air = pins.params.air; p.air_pinned = true; }
+    if (pins.has_density) p.density = pins.params.density;
+    if (pins.has_area) p.area = pins.params.area;
+    if (pins.has_inertia) p.inertia = pins.params.inertia;
+    if (pins.has_string_area) p.string_area = pins.params.string_area;
+    if (pins.has_thickness) p.thickness = pins.params.thickness;
+    if (pins.has_poisson) p.poisson = pins.params.poisson;
+    if (pins.has_elements) p.elements = pins.params.elements;
+    if (pins.has_damping) p.damping_pct = pins.params.damping_pct;
+    if (pins.has_dampalpha) p.dampalpha_pct = pins.params.dampalpha_pct;
+    if (pins.has_dampbeta) p.dampbeta_pct = pins.params.dampbeta_pct;
+}
+
+/// the section's present keys as (name, value) pairs in a fixed
+/// order -- the getconstraints emission and the console note (only
+/// the PINNED keys travel, the recall grammar). ONE vocabulary:
+/// the presence flags disambiguate (a tube section only ever has
+/// has_tube_length, a string only has_string_area), so both
+/// spellings report the plain name
+inline std::vector<std::pair<const char*, double>>
+pin_entries(const pin_section_t& s)
+{
+    std::vector<std::pair<const char*, double>> out;
+    if (s.has_length) out.emplace_back("length", s.params.length);
+    else if (s.has_tube_length) out.emplace_back("length", s.params.tube_length);
+    if (s.has_youngs) out.emplace_back("youngs", s.params.youngs);
+    if (s.has_tension) out.emplace_back("tension", s.params.tension);
+    if (s.has_temperature) out.emplace_back("temperature", s.params.temperature);
+    if (s.has_density) out.emplace_back("density", s.params.density);
+    if (s.has_string_area) out.emplace_back("area", s.params.string_area);
+    else if (s.has_area) out.emplace_back("area", s.params.area);
+    if (s.has_inertia) out.emplace_back("inertia", s.params.inertia);
+    if (s.has_radius) out.emplace_back("radius", s.params.radius);
+    if (s.has_width) out.emplace_back("width", s.params.width);
+    if (s.has_height) out.emplace_back("height", s.params.height);
+    if (s.has_thickness) out.emplace_back("thickness", s.params.thickness);
+    if (s.has_poisson) out.emplace_back("poisson", s.params.poisson);
+    if (s.has_air) out.emplace_back("air", s.params.air);
+    if (s.has_elements) out.emplace_back("elements", static_cast<double>(s.params.elements));
+    if (s.has_damping) out.emplace_back("damping", s.params.damping_pct);
+    if (s.has_dampalpha) out.emplace_back("dampalpha", s.params.dampalpha_pct);
+    if (s.has_dampbeta) out.emplace_back("dampbeta", s.params.dampbeta_pct);
+    return out;
+}
+
 /// the fitted aspect from the physical params: the membrane's and
 /// the plate's height/width (the plate's LADDER squares it
 /// internally -- f_mn/fa = m^2 + rho^2 n^2), the circular's 1 (a
@@ -599,7 +855,11 @@ inline bool family_fully_pinned(match_family fam, const structure_params_t& p)
         case match_family::beam:
             return p.youngs_pinned && p.length_pinned;
         case match_family::string:
-            return p.tension_pinned && p.length_pinned;
+            // the stiffness is in the frequencies now: a string
+            // needs ALL THREE (tension, length, youngs) before
+            // there is nothing left to fit
+            return p.tension_pinned && p.length_pinned
+                && p.youngs_pinned;
         case match_family::rod:
             return p.youngs_pinned && p.length_pinned;
         case match_family::tube_open:
@@ -619,6 +879,25 @@ inline bool family_fully_pinned(match_family fam, const structure_params_t& p)
     return false;
 }
 
+/// the wire's bending moment from its (round) cross-section:
+/// I = pi r^4 / 4 with A = pi r^2, so I = A^2 / (4 pi)
+inline double string_inertia(double area)
+{
+    return area * area / (4.0 * 3.14159265358979323846);
+}
+
+/// the string's INHARMONICITY coefficient B = pi^2 E I / (T L^2)
+/// (the pinned-pinned stiff string is exact: f_n = (n/2L)
+/// sqrt(T/mu) sqrt(1 + B n^2)). 0 = the ideal string
+inline double string_stiff_b(double youngs, double area,
+                             double tension, double length)
+{
+    if (youngs <= 0.0 || tension <= 0.0 || length <= 0.0)
+        return 0.0;
+    return 3.14159265358979323846 * 3.14159265358979323846
+        * youngs * string_inertia(area) / (tension * length * length);
+}
+
 /// f1 from the parameters (the evaluation mode): the fully
 /// determined ladder's fundamental
 inline double evaluate_f1(match_family fam, const structure_params_t& p)
@@ -633,7 +912,12 @@ inline double evaluate_f1(match_family fam, const structure_params_t& p)
         }
         case match_family::string: {
             const double mu = p.density * p.string_area;
-            return std::sqrt(p.tension / mu) / (2.0 * p.length);
+            // the stiffness lives in the frequencies now: f1
+            // carries the sqrt(1+B) stretch (youngs 0 = ideal)
+            const double B = string_stiff_b(p.youngs, p.string_area,
+                                            p.tension, p.length);
+            return std::sqrt(p.tension / mu) / (2.0 * p.length)
+                * std::sqrt(1.0 + B);
         }
         case match_family::rod: {
             const double c = std::sqrt(p.youngs / p.density);
@@ -679,9 +963,12 @@ inline double evaluate_f1(match_family fam, const structure_params_t& p)
 }
 
 /// back-solve the free parameter from f1 (the search already
-/// ran). mutates params in place
+/// ran). mutates params in place. aspect is the 2d families'
+/// fitted second parameter; stiff_b the string's fitted
+/// inharmonicity (the sweep's value -- the string's ladder
+/// and its parameterization must agree)
 inline void backsolve_from_f1(match_family fam, structure_params_t& p, double f1,
-                              double aspect = 1.0)
+                              double aspect = 1.0, double stiff_b = 0.0)
 {
     const double pi = 3.14159265358979323846;
     switch (fam) {
@@ -700,11 +987,48 @@ inline void backsolve_from_f1(match_family fam, structure_params_t& p, double f1
             break;
         }
         case match_family::string: {
+            // the wire's bending moment is DERIVED from its (round)
+            // cross-section: I = A^2 / (4 pi)
             const double mu = p.density * p.string_area;
-            if (p.tension_pinned && !p.length_pinned)
-                p.length = std::sqrt(p.tension / mu) / (2.0 * f1);
-            else
-                p.tension = mu * std::pow(2.0 * p.length * f1, 2.0);
+            p.inertia = string_inertia(p.string_area);
+            if (p.youngs_pinned) {
+                // the stiffness is pinned: the exact closed forms
+                // (f1^2 = (T + C/L^2) / (4 mu L^2), C = pi^2 E I)
+                const double C = pi * pi * p.youngs * p.inertia
+                    / (p.length * p.length);
+                if (p.tension_pinned && !p.length_pinned) {
+                    // length solved: 4 mu f1^2 L^4 - T L^2 - C = 0
+                    const double disc = std::sqrt(p.tension * p.tension
+                        + 16.0 * mu * f1 * f1 * C);
+                    p.length = std::sqrt((p.tension + disc)
+                        / (8.0 * mu * f1 * f1));
+                } else {
+                    // tension solved: T = 4 mu L^2 f1^2 - C (a
+                    // negative result is the impossible-wire
+                    // guard's business, not ours to clamp)
+                    p.tension = 4.0 * mu * p.length * p.length
+                        * f1 * f1 - C;
+                }
+            } else if (p.tension_pinned && !p.length_pinned) {
+                p.length = std::sqrt(p.tension / mu)
+                    * std::sqrt(1.0 + stiff_b) / (2.0 * f1);
+            } else {
+                // the default: tension at the FITTED inharmonicity
+                p.tension = mu * std::pow(2.0 * p.length * f1, 2.0)
+                    / (1.0 + stiff_b);
+                // the youngs implied by the fitted stretch; below
+                // the 1e-7 floor the fit found no measurable
+                // stiffness and the dict carries the IDEAL
+                // annotation (youngs 0, inertia 0 -- the round
+                // trip builds the same string)
+                if (stiff_b < 1.0e-7) {
+                    p.youngs = 0.0;
+                    p.inertia = 0.0;
+                } else {
+                    p.youngs = stiff_b * p.tension * p.length * p.length
+                        / (pi * pi * p.inertia);
+                }
+            }
             break;
         }
         case match_family::rod: {
@@ -951,6 +1275,10 @@ inline match_result_t fit_structure(match_family fam,
     // second parameter; 1 for the line families)
     std::vector<double> ladder;
     double aspect = 1.0;
+    // the string's fitted INHARMONICITY (the stiff-string round;
+    // flows to the back-solve so the ladder and the emitted
+    // parameterization agree)
+    double stiff_b = 0.0;
 
     if (family_fully_pinned(fam, res.params)) {
         res.evaluated = true;
@@ -1072,6 +1400,101 @@ inline match_result_t fit_structure(match_family fam,
             ladder = family_ladder(fam, lad_n, 1.0, res.params.air);
             res.f1 = search_scale(ladder).first;
         }
+    } else if (fam == match_family::string) {
+        // THE STIFF-STRING FIT (the piano round): the inharmonicity
+        // B is the second lattice parameter, swept like the
+        // circular's air -- a real wire is not a string without
+        // stiffness, and the bending stretches the harmonic ratios
+        // (the piano's stretched partials), so a real wire's
+        // deviant partials land on-ladder and get claimed instead
+        // of capped. a PINNED youngs pins the strength through the
+        // physics instead: B and the back-solved tension imply one
+        // another, and B << 1 makes the fixed point contract in a
+        // couple of passes (T = 4 mu L^2 f1^2 - C, then B = C/T)
+        if (res.params.youngs_pinned) {
+            // B and the back-solved scalar imply one another; the
+            // fixed point contracts in a couple of passes (B << 1)
+            const double mu = res.params.density * res.params.string_area;
+            const double D = 3.14159265358979323846
+                * 3.14159265358979323846 * res.params.youngs
+                * string_inertia(res.params.string_area);   // pi^2 E I
+            double L = res.params.length;   // canonical or pinned
+            double T = res.params.tension;  // canonical or pinned
+            for (int it = 0; it < 4; ++it) {
+                ladder = family_ladder(fam, lad_n, 1.0, stiff_b);
+                res.f1 = search_scale(ladder).first;
+                if (res.params.tension_pinned
+                    && !res.params.length_pinned) {
+                    // length is the solved scalar: 4 mu f1^2 L^4
+                    // - T L^2 - D = 0
+                    const double disc = std::sqrt(T * T
+                        + 16.0 * mu * res.f1 * res.f1 * D);
+                    L = std::sqrt((T + disc)
+                        / (8.0 * mu * res.f1 * res.f1));
+                } else {
+                    // tension is the solved scalar: T = 4 mu
+                    // L^2 f1^2 - D / L^2
+                    T = 4.0 * mu * L * L * res.f1 * res.f1
+                        - D / (L * L);
+                }
+                stiff_b = std::max(0.0,
+                    D / (std::max(T, 1.0e-12) * L * L));
+            }
+            ladder = family_ladder(fam, lad_n, 1.0, stiff_b);
+            res.f1 = search_scale(ladder).first;
+        } else {
+            // the sweep: B over [1e-9, 1e-2] -- the ideal endpoint
+            // to heavy piano wire (a treble string's B approaches
+            // 1e-2) -- the same log grid + golden refine as the
+            // membrane's aspect and the circular's air
+            const long outer = 14;
+            double best_s = 1.0e30, best_lb = -9.0;
+            for (long i = 0; i <= outer; ++i) {
+                const double lb = -9.0 + 7.0 * static_cast<double>(i)
+                    / static_cast<double>(outer);
+                const auto lad = family_ladder(fam, lad_n, 1.0,
+                                               std::pow(10.0, lb));
+                const auto sr = search_scale(lad);
+                if (sr.second < best_s) {
+                    best_s = sr.second;
+                    best_lb = lb;
+                }
+            }
+            // golden refine log(B) around the best cell -- 22
+            // passes: the sweep spans SEVEN decades (the air's
+            // one), so the refine pays for the span
+            const double dl = 7.0 / static_cast<double>(outer);
+            double a = std::max(-9.0, best_lb - dl);
+            double b = std::min(-2.0, best_lb + dl);
+            const double invphi = (std::sqrt(5.0) - 1.0) / 2.0;
+            double c = b - invphi * (b - a);
+            double d = a + invphi * (b - a);
+            auto eval_b = [&](double lb) {
+                return search_scale(
+                    family_ladder(fam, lad_n, 1.0,
+                                  std::pow(10.0, lb))).second;
+            };
+            double sc = eval_b(c);
+            double sd = eval_b(d);
+            for (int it = 0; it < 22; ++it) {
+                if (sc < sd) {
+                    b = d;
+                    d = c;
+                    sd = sc;
+                    c = b - invphi * (b - a);
+                    sc = eval_b(c);
+                } else {
+                    a = c;
+                    c = d;
+                    sc = sd;
+                    d = a + invphi * (b - a);
+                    sd = eval_b(d);
+                }
+            }
+            stiff_b = std::pow(10.0, (a + b) / 2);
+            ladder = family_ladder(fam, lad_n, 1.0, stiff_b);
+            res.f1 = search_scale(ladder).first;
+        }
     } else {
         // the line families (one scalar -- the standard 1d
         // search)
@@ -1079,7 +1502,7 @@ inline match_result_t fit_structure(match_family fam,
         res.f1 = search_scale(ladder).first;
     }
     if (!res.evaluated)
-        backsolve_from_f1(fam, res.params, res.f1, aspect);
+        backsolve_from_f1(fam, res.params, res.f1, aspect, stiff_b);
     res.score = ladder_score(res.f1, ladder, rows, fitted_idx, dist_cap);
 
     // the claims: each fitted row's nearest ladder mode, claimed
@@ -1112,7 +1535,7 @@ inline match_result_t fit_structure(match_family fam,
     // (zeta = sigma / (2 pi f), the weighted mean over the
     // claimed)
     {
-        double sw = 0.0, sf = 0.0, ss = 0.0, sfs = 0.0;
+        double sw = 0.0, sf = 0.0;
         long nclaimed = 0;
         for (size_t i = 0; i < n; ++i) {
             if (res.claimed[i] < 0)
@@ -1123,7 +1546,6 @@ inline match_result_t fit_structure(match_family fam,
             const double sg = rows[i].sigma;
             sw += w;
             sf += w * (sg / (2.0 * 3.14159265358979323846 * f));
-            ss += w * sg;
         }
         const double zeta_const = (sw > 0.0) ? sf / sw : 0.0;
         res.damping_pct = std::max(0.0, zeta_const) * 100.0;
@@ -1232,6 +1654,7 @@ inline match_result_t fit_structure(match_family fam,
 inline long family_fit_params(match_family fam)
 {
     switch (fam) {
+        case match_family::string:
         case match_family::membrane:
         case match_family::plate:
         case match_family::circular:
@@ -1241,22 +1664,69 @@ inline long family_fit_params(match_family fam)
     }
 }
 
+/// the TOLL RATE per used parameter beyond the first: a tenth of
+/// the capped-miss floor for the 2d lattices (an aspect or an
+/// air strength reshapes the WHOLE ladder -- the overfitting
+/// reach is the cap's own scale), a TEN-THOUSANDTH for the
+/// string. its inharmonicity nudges the upper partials by
+/// fractions of a percent, and the rod's f1 anchor absorbs the
+/// stretch's linear part, so a genuine wire's margin over the
+/// contained harmonic ladder is B-squared times the stretch's
+/// VARIANCE -- small, and the toll must sit under it. the
+/// anti-threading guard for a flexible B is the evidence BAR
+/// (a B-moved fit needs five claims), not the toll. the field
+/// evidence: a guitar string's B-fit beat the rod by 10x on the
+/// raw score and the 2d-sized toll drowned it at 900x
+inline double family_toll_rate(match_family fam)
+{
+    switch (fam) {
+        case match_family::string:
+            return 0.0001;
+        default:
+            return 0.1;
+    }
+}
+
+/// the parameters the fit actually USED. a two-parameter family
+/// whose fitted second parameter landed at its degenerate
+/// endpoint exercised one: the string's inharmonicity at the
+/// IDEAL annotation (youngs 0 -- the back-solve's floor marking)
+/// is the harmonic ladder the family shipped with, and a floor-B
+/// fit is a one-parameter fit for the evidence bar and the toll
+/// alike. the membrane's aspect and the circular's air have no
+/// one-parameter endpoint (their floor lattices are not any line
+/// family's), so only the string carries the rule
+inline long family_used_params(const match_result_t& r)
+{
+    if (r.family == match_family::string && r.params.youngs <= 0.0)
+        return family_fit_params(r.family) - 1;
+    return family_fit_params(r.family);
+}
+
 /// THE EVIDENCE BAR: a family's claim is only meaningful when the
-/// evidence constrains its free parameters -- the claimed partials
-/// must exceed twice the parameter count (one-scalar families
-/// need 3, the 2d lattices 5). the marimba precedent survives
-/// (its 3 partials claimed by the one-scalar string family);
-/// two-partial lattices do not. below the bar the fit REFUSES to
-/// pick, and the object falls back to the measured-partials model
-/// (the recording re-rung) -- the honest model when the ladders
-/// cannot be tested.
+/// evidence constrains the parameters its fit actually USED --
+/// the claimed partials must exceed twice the used count
+/// (one-parameter fits need 3, the two-parameter lattices 5,
+/// with the string's inharmonicity at its ideal endpoint counted
+/// as one: a harmonic string fit IS a one-parameter fit). the
+/// marimba's 3 partials survive the string this way (a sparse
+/// HARMONIC spectrum names the string); genuinely stretched
+/// sparse spectra sit under the two-parameter bar and the fit
+/// refuses, re-ringing the recording as measured partials.
+/// below the bar the fit REFUSES to pick -- the honest model
+/// when the ladders cannot be tested.
 ///
-/// THE PARAMETER TOLL: each free parameter beyond the first costs
-/// a tenth of the capped-miss floor -- the flexible lattices pay
-/// for their freedom in the ranking. calibrated so a GENUINE 2d
-/// recovery (score ~1e-10, every partial claimed) still beats any
-/// capped line family, while a 30x threading margin over circular
-/// (the snare: plate 1.27e-5 vs circular 3.78e-4) flips.
+/// THE PARAMETER TOLL: each used parameter beyond the first costs
+/// family_toll_rate times the capped-miss floor -- the flexible
+/// lattices pay for their freedom in the ranking, at a rate sized
+/// by the parameter's overfitting reach. the 2d rates are
+/// calibrated so a GENUINE 2d recovery (score ~1e-10, every
+/// partial claimed) still beats any capped line family, while a
+/// 30x threading margin over circular (the snare: plate 1.27e-5
+/// vs circular 3.78e-4) flips. the string's rate sits under a
+/// real wire's stretch variance against its contained harmonic
+/// rivals (the rod, the open tube); a flexible B's sparse
+/// threading is the evidence BAR's business, not the toll's.
 ///
 /// returns the winning index into `fits`, or -1 when every family
 /// sits under its evidence bar. the returned ranking is the
@@ -1266,20 +1736,31 @@ inline long select_family(const std::vector<match_result_t>& fits,
 {
     long best = -1;
     double best_s = 1.0e30;
+    long best_intr = 0;
     for (size_t i = 0; i < fits.size(); ++i) {
         const match_result_t& f = fits[i];
         long nclaimed = 0;
         for (long c : f.claimed)
             if (c >= 0)
                 ++nclaimed;
-        if (nclaimed < 2 * family_fit_params(f.family) + 1)
+        const long used = family_used_params(f);
+        if (nclaimed < 2 * used + 1)
             continue;   // under the evidence bar
-        const double toll = 0.1 * dist_cap
-            * static_cast<double>(family_fit_params(f.family) - 1);
+        const double toll = family_toll_rate(f.family) * dist_cap
+            * static_cast<double>(used - 1);
         const double s = f.score + toll;
-        if (s < best_s) {
+        // the OCCAM TIE-BREAK: identical tolled scores go to the
+        // SIMPLER family -- the string's B=0 endpoint IS the rod's
+        // and the open tube's ladder, unidentifiable from
+        // frequencies, and a flute must not become a string by
+        // sweep order. otherwise the earlier family in the sweep
+        // keeps exact ties
+        const long intr = family_fit_params(f.family);
+        if (s < best_s
+            || (s == best_s && best >= 0 && intr < best_intr)) {
             best_s = s;
             best = static_cast<long>(i);
+            best_intr = intr;
         }
     }
     return best;
