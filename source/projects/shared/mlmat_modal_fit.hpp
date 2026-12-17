@@ -908,6 +908,22 @@ inline double string_stiff_b(double youngs, double area,
         * youngs * string_inertia(area) / (tension * length * length);
 }
 
+/// THE DISPLAY UNITS (the package round, the engineering-
+/// datasheet convention): youngs in GPa, area in mm^2, inertia
+/// in mm^4 on every Max-facing surface, matching the decompose's
+/// own attributes -- E = 200 GPa with rho = 7850 kg/m^3 is how
+/// material datasheets state steel. the engine and this header
+/// stay SI; these are the ONE-SITE conversions the object
+/// boundary owns (the ex-router pattern: one conversion site
+/// per boundary, round-trip tested -- a boundary anywhere else
+/// is the reed's kPa class of bug)
+inline double youngs_to_display(double pa) { return pa * 1.0e-9; }
+inline double youngs_from_display(double gpa) { return gpa * 1.0e9; }
+inline double area_to_display(double m2) { return m2 * 1.0e6; }
+inline double area_from_display(double mm2) { return mm2 * 1.0e-6; }
+inline double inertia_to_display(double m4) { return m4 * 1.0e12; }
+inline double inertia_from_display(double mm4) { return mm4 * 1.0e-12; }
+
 /// f1 from the parameters (the evaluation mode): the fully
 /// determined ladder's fundamental
 inline double evaluate_f1(match_family fam, const structure_params_t& p)
@@ -1602,13 +1618,38 @@ inline match_result_t fit_structure(match_family fam,
 
     // the damping fit on the claimed rows: sigma(f) = A f + B +
     // C f^2 (the package's damping model in ratio form --
-    // zeta(f) = z0 + a (1000/f) + b (f/1000)). 4+ claimed rows
-    // fit all three; fewer fall back to the constant ratio
-    // (zeta = sigma / (2 pi f), the weighted mean over the
-    // claimed)
+    // zeta(f) = z0 + a (1000/f) + b (f/1000)). THE PIN
+    // SEMANTICS: present = held, absent = fitted, PER MEMBER --
+    // the constraints philosophy every other key follows (the
+    // earlier group rule, any member pins the whole model with
+    // absent members 0, was the model-dict contract leaking into
+    // the constraints path; the field verdict: a pinned dampbeta
+    // wants z0 and alpha FITTED, not zeroed). a pinned
+    // coefficient is subtracted from each row's sigma and the
+    // free terms are solved by weighted least squares on the
+    // residual -- the pinned slot's row and column are
+    // identity-replaced in the normal equations, so it solves
+    // to 0 and the free block is untouched. fewer claims than
+    // free terms plus one fall back to the constant ratio: the
+    // free z0 from the weighted mean over the claimed minus the
+    // pinned terms, free alpha and beta 0
     {
-        double sw = 0.0, sf = 0.0;
+        const double pid = 3.14159265358979323846;
+        const bool z0_pin = params.damping_pct >= 0.0;
+        const bool a_pin = params.dampalpha_pct >= 0.0;
+        const bool b_pin = params.dampbeta_pct >= 0.0;
+        const double z0_pv = z0_pin ? params.damping_pct / 100.0 : 0.0;
+        const double a_pv = a_pin ? params.dampalpha_pct / 100.0 : 0.0;
+        const double b_pv = b_pin ? params.dampbeta_pct / 100.0 : 0.0;
+        // the sigma-space pinned contribution:
+        // sigma = 2 pi z0 f + 2000 pi a + 2 pi b f^2 / 1000
+        const double pin_A = 2.0 * pid * z0_pv;
+        const double pin_B = 2000.0 * pid * a_pv;
+        const double pin_C = 2.0 * pid * b_pv / 1000.0;
         long nclaimed = 0;
+        double sw = 0.0, sz = 0.0;
+        double S[6] = {0, 0, 0, 0, 0, 0};   // 11 12 13 22 23 33
+        double T[3] = {0, 0, 0};
         for (size_t i = 0; i < n; ++i) {
             if (res.claimed[i] < 0)
                 continue;
@@ -1616,68 +1657,86 @@ inline match_result_t fit_structure(match_family fam,
             const double w = rows[i].peak_amp;
             const double f = rows[i].freq;
             const double sg = rows[i].sigma;
+            // the fallback's z0 accumulator: the row's zeta
+            // MINUS the pinned terms
+            sz += w * (sg / (2.0 * pid * f)
+                - a_pv * (1000.0 / f) - b_pv * (f / 1000.0));
             sw += w;
-            sf += w * (sg / (2.0 * 3.14159265358979323846 * f));
-        }
-        const double zeta_const = (sw > 0.0) ? sf / sw : 0.0;
-        res.damping_pct = std::max(0.0, zeta_const) * 100.0;
-        if (params.damping_pct >= 0.0) {
-            // pinned (the inbound dictionary): no least squares
-            res.damping_pct = params.damping_pct;
-            res.dampalpha_pct = std::max(0.0, params.dampalpha_pct);
-            res.dampbeta_pct = std::max(0.0, params.dampbeta_pct);
-        } else if (nclaimed >= 4) {
-            // the weighted 3x3 normal equations on (f, 1, f^2)
-            double S[6] = {0, 0, 0, 0, 0, 0};   // 11 12 13 22 23 33
-            double T[3] = {0, 0, 0};
-            for (size_t i = 0; i < n; ++i) {
-                if (res.claimed[i] < 0)
-                    continue;
-                const double w = rows[i].peak_amp;
-                const double f = rows[i].freq;
-                const double phi[3] = { f, 1.0, f * f };
-                const double y = rows[i].sigma;
-                // flat index of the symmetric upper triangle:
-                // (0,0)=0 (0,1)=1 (0,2)=2 (1,1)=3 (1,2)=4 (2,2)=5
-                for (int r = 0; r < 3; ++r) {
-                    for (int c2 = r; c2 < 3; ++c2) {
-                        const int k = (r == 0) ? c2 : (r == 1 ? c2 + 2 : 5);
-                        S[k] += w * phi[r] * phi[c2];
-                    }
-                    T[r] += w * phi[r] * y;
+            // the normal equations on the RESIDUAL sigma
+            const double y = sg - (pin_A * f + pin_B + pin_C * f * f);
+            const double phi[3] = { f, 1.0, f * f };
+            // flat index of the symmetric upper triangle:
+            // (0,0)=0 (0,1)=1 (0,2)=2 (1,1)=3 (1,2)=4 (2,2)=5
+            for (int r = 0; r < 3; ++r) {
+                for (int c2 = r; c2 < 3; ++c2) {
+                    const int k = (r == 0) ? c2 : (r == 1 ? c2 + 2 : 5);
+                    S[k] += w * phi[r] * phi[c2];
                 }
+                T[r] += w * phi[r] * y;
             }
-            // S = [s11 s12 s13; s12 s22 s23; s13 s23 s33]
-            const double m[3][3] = {
+        }
+        // the FALLBACK (the default result): the pins as given,
+        // the free z0 from the weighted mean, free alpha/beta 0
+        res.damping_pct = z0_pin
+            ? std::max(0.0, params.damping_pct)
+            : std::max(0.0, (sw > 0.0 ? sz / sw : 0.0)) * 100.0;
+        res.dampalpha_pct = a_pin
+            ? std::max(0.0, params.dampalpha_pct) : 0.0;
+        res.dampbeta_pct = b_pin
+            ? std::max(0.0, params.dampbeta_pct) : 0.0;
+        const int free_count = (z0_pin ? 0 : 1) + (a_pin ? 0 : 1)
+            + (b_pin ? 0 : 1);
+        if (free_count > 0 && nclaimed >= free_count + 1) {
+            double m[3][3] = {
                 { S[0], S[1], S[2] },
                 { S[1], S[3], S[4] },
                 { S[2], S[4], S[5] } };
+            // identity-replace the pinned slots (their
+            // contribution is already in the residual): the slot
+            // solves to 0, the free block is untouched
+            const bool pin[3] = { z0_pin, a_pin, b_pin };
+            for (int e = 0; e < 3; ++e) {
+                if (!pin[e])
+                    continue;
+                for (int j = 0; j < 3; ++j) {
+                    m[e][j] = 0.0;
+                    m[j][e] = 0.0;
+                }
+                m[e][e] = 1.0;
+                T[e] = 0.0;
+            }
             // symmetric 3x3: cofactor inverse (the standard
             // closed form, written out explicitly -- hand-rolled
             // inverse indexing here would cost a debugging
             // session)
             const double a = m[0][0], b = m[0][1], c = m[0][2];
-            const double d = m[1][1], e = m[1][2], f = m[2][2];
-            const double det = a * (d * f - e * e) - b * (b * f - c * e)
-                + c * (b * e - c * d);
+            const double d = m[1][1], e2 = m[1][2], f2 = m[2][2];
+            const double det = a * (d * f2 - e2 * e2)
+                - b * (b * f2 - c * e2) + c * (b * e2 - c * d);
             if (std::fabs(det) > 1.0e-12) {
-                const double i00 = (d * f - e * e) / det;
-                const double i01 = (c * e - b * f) / det;
-                const double i02 = (b * e - c * d) / det;
-                const double i11 = (a * f - c * c) / det;
-                const double i12 = (b * c - a * e) / det;
+                const double i00 = (d * f2 - e2 * e2) / det;
+                const double i01 = (c * e2 - b * f2) / det;
+                const double i02 = (b * e2 - c * d) / det;
+                const double i11 = (a * f2 - c * c) / det;
+                const double i12 = (b * c - a * e2) / det;
                 const double i22 = (a * d - b * b) / det;
                 const double A = i00 * T[0] + i01 * T[1] + i02 * T[2];
                 const double Bc = i01 * T[0] + i11 * T[1] + i12 * T[2];
                 const double C = i02 * T[0] + i12 * T[1] + i22 * T[2];
                 // back to the model: A = 2 pi z0, B = 2000 pi a
-                // (2 pi * 1000 * a), C = 2 pi b / 1000
-                const double z0 = std::max(0.0, A / (2.0 * 3.14159265358979323846));
-                const double aa = std::max(0.0, Bc / (2000.0 * 3.14159265358979323846));
-                const double bb = std::max(0.0, C * 500.0 / 3.14159265358979323846);
+                // (2 pi * 1000 * a), C = 2 pi b / 1000 -- the
+                // free part clamped non-negative and added to
+                // the pin (a pin that over-explains the decay
+                // clamps its partners to 0, never negative)
+                const double z0 = z0_pv
+                    + std::max(0.0, A / (2.0 * pid));
+                const double aa = a_pv
+                    + std::max(0.0, Bc / (2000.0 * pid));
+                const double bb = b_pv
+                    + std::max(0.0, C * 500.0 / pid);
                 // sanity: the fitted curve must stay under
                 // critical over the ladder (else the LS went
-                // wrong on sparse data -- fall back to zeta)
+                // wrong on sparse data -- keep the fallback)
                 double zmax = 0.0;
                 for (double q : ladder)
                     zmax = std::max(zmax, z0 + aa * (1000.0 / (res.f1 * q))

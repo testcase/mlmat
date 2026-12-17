@@ -906,6 +906,83 @@ static void match_tests()
             check_close(r.damping_pct, 1.5, 1.0e-12,
                         "pins damping: the pinned damping holds");
         }
+        // THE PIN SEMANTICS (present = held, absent = fitted,
+        // PER MEMBER -- the constraints philosophy every other
+        // key follows): a pinned dampbeta holds its value while
+        // z0 and alpha are FITTED on the residual -- the group
+        // "absent = 0" rule was the model-dict contract leaking
+        // into the constraints path, and the field verdict retired
+        // it
+        {
+            const double f1 = 300.0;
+            std::vector<fit_track_t> rows;
+            for (int i = 1; i <= 6; ++i)
+                rows.push_back(mrow(f1 * i, 2.0, 1.0));
+            fit_config_t cfg;
+            pin_section_t sec;
+            std::vector<std::string> unknown;
+            structure_params_t canon;
+            match_result_t r;
+            // dampbeta only (the user's dict): beta holds, the
+            // free members fitted (the constant-sigma synthetic
+            // puts them in the 1/f term)
+            check(parse_pin_section(match_family::string,
+                                    { { "dampbeta", 0.01 } }, sec, unknown),
+                  "pins: the dampbeta-only section parses");
+            apply_pin_section(sec, canon);
+            r = fit_structure(match_family::string, rows, canon, cfg);
+            check_close(r.dampbeta_pct, 0.01, 1.0e-12,
+                        "pins: the pinned dampbeta holds");
+            check(r.dampalpha_pct > 0.0,
+                  "pins: the free alpha is fitted, not zeroed");
+            // damping only: zeta holds; the pin over-explains this
+            // synthetic's decay, so the free partners clamp to 0
+            parse_pin_section(match_family::string,
+                              { { "damping", 1.5 } }, sec, unknown);
+            canon = structure_params_t{};
+            apply_pin_section(sec, canon);
+            r = fit_structure(match_family::string, rows, canon, cfg);
+            check_close(r.damping_pct, 1.5, 1.0e-12,
+                        "pins: the pinned zeta holds");
+            check(r.dampalpha_pct == 0.0 && r.dampbeta_pct == 0.0,
+                  "pins: an over-explaining pin clamps its partners"
+                  " to 0, never negative");
+            // all three: exactly the pins, no fitting
+            parse_pin_section(match_family::string,
+                              { { "damping", 1.0 }, { "dampalpha", 0.2 },
+                                { "dampbeta", 0.01 } }, sec, unknown);
+            canon = structure_params_t{};
+            apply_pin_section(sec, canon);
+            r = fit_structure(match_family::string, rows, canon, cfg);
+            check_close(r.damping_pct, 1.0, 1.0e-12,
+                        "pins: the full triple holds (zeta)");
+            check_close(r.dampalpha_pct, 0.2, 1.0e-12,
+                        "pins: the full triple holds (alpha)");
+            check_close(r.dampbeta_pct, 0.01, 1.0e-12,
+                        "pins: the full triple holds (beta)");
+            // the SPARSE FALLBACK with a pin: too few claims for
+            // the free terms, the free z0 from the weighted mean
+            // minus the pinned terms
+            std::vector<fit_track_t> two;
+            two.push_back(mrow(200.0, 2.0, 1.0));
+            two.push_back(mrow(400.0, 2.0, 0.5));
+            parse_pin_section(match_family::string,
+                              { { "dampbeta", 0.01 } }, sec, unknown);
+            canon = structure_params_t{};
+            apply_pin_section(sec, canon);
+            r = fit_structure(match_family::string, two, canon, cfg);
+            check_close(r.dampbeta_pct, 0.01, 1.0e-12,
+                        "pins: the sparse fallback keeps the pin");
+            check(r.dampalpha_pct == 0.0,
+                  "pins: the sparse fallback zeroes the free alpha");
+            // and NOTHING pinned still fits by least squares (the
+            // constant-sigma synthetic has no constant-ratio part:
+            // the 1/f term absorbs it)
+            canon = structure_params_t{};
+            r = fit_structure(match_family::string, rows, canon, cfg);
+            check(r.dampalpha_pct > 0.0,
+                  "pins: an empty section fits the decay");
+        }
     }
 
     // ---- THE STIFF STRING (the piano round): the inharmonic
@@ -1131,6 +1208,37 @@ static void match_tests()
               "stiff: the string is a two-parameter family");
         check(family_toll_rate(match_family::string) < 0.1,
               "stiff: the string's toll is sized to its reach");
+    }
+
+    // ---- THE DISPLAY UNITS (the package round): youngs GPa,
+    // area mm^2, inertia mm^4 -- the one-site boundary
+    // conversions, constants pinned so a silent change cannot
+    // pass (the reed's kPa boundary is the precedent class) ----
+    {
+        check_close(youngs_from_display(200.0), 2.0e11, 1.0e-15,
+                    "units: 200 GPa is steel's 2e11 Pa");
+        check_close(youngs_to_display(2.0e11), 200.0, 1.0e-15,
+                    "units: steel's 2e11 Pa is 200 GPa");
+        check_close(area_from_display(180.0), 1.8e-4, 1.0e-15,
+                    "units: the bar's 180 mm^2 profile is 1.8e-4 m^2");
+        check_close(area_to_display(1.8e-4), 180.0, 1.0e-15,
+                    "units: the profile's m^2 form is 180 mm^2");
+        check_close(area_from_display(0.5), 5.0e-7, 1.0e-15,
+                    "units: a 0.8 mm wire is 0.5 mm^2 = 5e-7 m^2");
+        check_close(inertia_from_display(540.0), 5.4e-10, 1.0e-15,
+                    "units: the bar's 540 mm^4 is 5.4e-10 m^4");
+        check_close(inertia_to_display(5.4e-10), 540.0, 1.0e-15,
+                    "units: the bar's m^4 form is 540 mm^4");
+        // the round trip: display -> SI -> display is exact and
+        // the decompose's documented defaults ARE the fit's
+        // canonical values in their display forms
+        check_close(youngs_to_display(youngs_from_display(200.0)),
+                    200.0, 1.0e-12, "units: the youngs round trip");
+        check_close(area_to_display(area_from_display(0.05)),
+                    0.05, 1.0e-12, "units: the area round trip"
+                    " (the decompose's wire default)");
+        check_close(inertia_to_display(inertia_from_display(540.0)),
+                    540.0, 1.0e-12, "units: the inertia round trip");
     }
 }
 

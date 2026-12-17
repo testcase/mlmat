@@ -668,14 +668,18 @@ public:
             else
                 m.params.length = v;
         }
-        if (get1("youngs", v)) { m.params.youngs = v; have_youngs = true; }
+        if (get1("youngs", v)) {
+            m.params.youngs = mlmat::modal::youngs_from_display(v);
+            have_youngs = true;
+        }
         if (get1("tension", v)) m.params.tension = v;
         if (get1("density", v)) m.params.density = v;
         if (get1("area", v)) {
             if (m.family == mlmat::modal::match_family::string)
-                m.params.string_area = v;
+                m.params.string_area =
+                    mlmat::modal::area_from_display(v);
             else
-                m.params.area = v;
+                m.params.area = mlmat::modal::area_from_display(v);
         }
         if (get1("tube_length", v)) {
             cerr << "fit: the key tube_length is retired -- the"
@@ -691,7 +695,10 @@ public:
                     " was refused." << endl;
             return;
         }
-        if (get1("inertia", v)) { m.params.inertia = v; have_inertia = true; }
+        if (get1("inertia", v)) {
+            m.params.inertia = mlmat::modal::inertia_from_display(v);
+            have_inertia = true;
+        }
         if (get1("radius", v)) { m.params.radius = v; have_radius = true; }
         if (get1("air", v)) { m.params.air = v; m.params.air_pinned = true; }
         if (get1("temperature", v)) m.params.temperature = v;
@@ -782,6 +789,21 @@ public:
     // match_family (the enum's own order, bar through circular)
     std::array<mlmat::modal::pin_section_t, 9> m_pins{};
 
+    // the display-side conversion for a pinned (name, value) pair
+    // -- the boundary's outbound half (youngs GPa, area mm^2,
+    // inertia mm^4; everything else already Max-sized)
+    static double pin_value_to_display(const char* name, double v)
+    {
+        const std::string k(name);
+        if (k == "youngs")
+            return mlmat::modal::youngs_to_display(v);
+        if (k == "area")
+            return mlmat::modal::area_to_display(v);
+        if (k == "inertia")
+            return mlmat::modal::inertia_to_display(v);
+        return v;
+    }
+
     // the constraints dictionary: one top-level key per family,
     // each a sub-dictionary of that family's physical schema.
     // the dict REPLACES the whole constraint state (an empty one
@@ -866,7 +888,18 @@ public:
                     refused = true;
                     break;
                 }
-                entries.emplace_back(std::string(skeys[s]->s_name), v);
+                // THE DISPLAY UNITS at the boundary: youngs GPa,
+                // area mm^2, inertia mm^4 -> SI for the engine
+                // (every other key is already Max-sized: meters,
+                // kg/m^3, N, percent)
+                const std::string kn(skeys[s]->s_name);
+                if (kn == "youngs")
+                    v = mlmat::modal::youngs_from_display(v);
+                else if (kn == "area")
+                    v = mlmat::modal::area_from_display(v);
+                else if (kn == "inertia")
+                    v = mlmat::modal::inertia_from_display(v);
+                entries.emplace_back(kn, v);
             }
             max::dictionary_freekeys(subd, sk, skeys);
             if (refused)
@@ -921,7 +954,9 @@ public:
             for (size_t e = 0; e < ents.size(); ++e) {
                 if (e > 0)
                     line << ", ";
-                line << ents[e].first << " " << ents[e].second;
+                line << ents[e].first << " "
+                     << pin_value_to_display(ents[e].first,
+                                             ents[e].second);
             }
             line << ")";
         }
@@ -972,7 +1007,9 @@ public:
             max::t_dictionary* sub = max::dictionary_new();
             for (const auto& e : mlmat::modal::pin_entries(sec)) {
                 max::t_atom a;
-                max::atom_setfloat(&a, static_cast<max::t_atom_float>(e.second));
+                max::atom_setfloat(&a,
+                    static_cast<max::t_atom_float>(
+                        pin_value_to_display(e.first, e.second)));
                 max::dictionary_appendatoms(sub, max::gensym(e.first), 1, &a);
             }
             max::dictionary_appenddictionary(inst,
@@ -1004,7 +1041,7 @@ public:
     // structure partials IS clearmodel (the evidence bar's refusal
     // dict round-trips: its model is the measured partials)
     message<> fit_msg { this, "fit",
-        "Applies a model dictionary and emits it immediately. The fit message takes fit dictionary plus the name (the relayed getfit line), a bare registered name, a dict object's outlet straight into this inlet, or the getfit output fed back. The dict IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object solves those parameters directly (pure physics: no recording involved, so no re-bang is needed -- edit a value, hear the change). structure selects the family (sealed the tube's stopped variant, modes the emitted mode count), and structure partials is clearmodel -- the evidence bar's refusal dict round-trips, back to fitting the recording. The spectral_peaks output, when it arrives, only GRADES the model against the recording (the claims, the residual column) -- it never rebuilds it. The schema is the same one getfit emits, so a getfit output fed straight back rebuilds the same model. A type key naming a different object is refused.",
+        "Applies a model dictionary and emits it immediately. The fit message takes fit dictionary plus the name (the relayed getfit line), a bare registered name, a dict object's outlet straight into this inlet, or the getfit output fed back. The dict IS the model -- present keys are used as-is, absent keys take the canonical defaults, and the object solves those parameters directly (pure physics: no recording involved, so no re-bang is needed -- edit a value, hear the change). structure selects the family (sealed the tube's stopped variant, modes the emitted mode count), and structure partials is clearmodel -- the evidence bar's refusal dict round-trips, back to fitting the recording. The spectral_peaks output, when it arrives, only GRADES the model against the recording (the claims, the residual column) -- it never rebuilds it. The schema is the same one getfit emits, so a getfit output fed straight back rebuilds the same model. The units are the engineering-datasheet convention (youngs GPa, area square millimeters, inertia mm to the fourth, lengths meters, densities kg per cubic or square meter, damping percent). A type key naming a different object is refused. Send it as fit plus a registered name (a message box), or relay the getfit dumpout line straight back into the inlet -- a dict object's bare outlet wire is not an entry point (its dictionary selector is not a message here).",
         MIN_FUNCTION {
             if (args.empty())
                 return {};
@@ -1067,7 +1104,7 @@ public:
     // (the relayed getconstraints line), a bare registered name,
     // or a dict object's outlet straight into this inlet
     message<> constraints_msg { this, "constraints",
-        "Holds physical parameters constant during the fit, per structure family, from a sectioned dictionary. Each top-level key is a structure name whose sub-dictionary constrains that family: present keys are held at their values while the fit back-solves the rest against them, and the accepted keys are the physical ones getfit reports for that family, plus the damping triple. A family without a section stays at the canonical defaults. In auto every candidate family reads its own section, so one dictionary anchors every candidate at once and each section's keys mean what that family means -- the membrane section's density is areal, the bar section's volumetric. Constraining both members of a family's solve pairs (a bar's length and youngs, a string's length, tension, area and youngs, a tube's length and temperature, a membrane's width, height and tension) evaluates that family as given instead of searching it. The dictionary replaces the whole constraint state, and an empty one clears every constraint. An applied model dictionary from the fit message takes precedence while it is applied. The constraints message takes constraints dictionary plus the name (the relayed getconstraints line), a bare registered name, or a dict object's outlet straight into this inlet.",
+        "Holds physical parameters constant during the fit, per structure family, from a sectioned dictionary. Each top-level key is a structure name whose sub-dictionary constrains that family: present keys are held at their values while the fit back-solves the rest against them, and the accepted keys are the physical ones getfit reports for that family, plus the damping triple (each member independently: present holds, absent fits). The units are the engineering-datasheet convention everywhere: youngs in GPa (steel 200), cross-section area in square millimeters (a bar profile 180, a 0.8 mm wire 0.5), inertia in mm to the fourth, lengths in meters, densities in kg per cubic or square meter, tension in newtons, damping in percent of critical. A key pinned at its family's canonical value is a no-op -- removing it changes nothing. A family without a section stays at the canonical defaults. In auto every candidate family reads its own section, so one dictionary anchors every candidate at once and each section's keys mean what that family means -- the membrane section's density is areal, the bar section's volumetric. Constraining both members of a family's solve pairs (a bar's length and youngs, a string's length, tension, area and youngs, a tube's length and temperature, a membrane's width, height and tension) evaluates that family as given instead of searching it. The dictionary replaces the whole constraint state, and an empty one clears every constraint. An applied model dictionary from the fit message takes precedence while it is applied. Send it as constraints plus a registered name (a message box), or relay the getconstraints dumpout line straight back into the inlet.",
         MIN_FUNCTION {
             if (args.empty())
                 return {};
@@ -1208,15 +1245,19 @@ public:
             if (r.family == mlmat::modal::match_family::string) {
                 put("tension", p.tension);
                 put("density", p.density);
-                put("area", p.string_area);   // the wire's cross-section
-                put("youngs", p.youngs);      // 0 = the ideal string
-                put("inertia", p.inertia);    // the wire's, derived from area
+                // the DISPLAY UNITS: the wire's cross-section mm^2,
+                // youngs GPa, inertia mm^4 (the decompose's own
+                // attribute convention -- hard-typing is
+                // unit-for-unit)
+                put("area", mlmat::modal::area_to_display(p.string_area));
+                put("youngs", mlmat::modal::youngs_to_display(p.youngs));
+                put("inertia", mlmat::modal::inertia_to_display(p.inertia));
             } else if (r.family == mlmat::modal::match_family::bar
                 || r.family == mlmat::modal::match_family::beam) {
-                put("youngs", p.youngs);
+                put("youngs", mlmat::modal::youngs_to_display(p.youngs));
                 put("density", p.density);
-                put("area", p.area);
-                put("inertia", p.inertia);
+                put("area", mlmat::modal::area_to_display(p.area));
+                put("inertia", mlmat::modal::inertia_to_display(p.inertia));
             } else if (r.family == mlmat::modal::match_family::membrane) {
                 put("width", p.width);
                 put("height", p.height);
@@ -1226,7 +1267,7 @@ public:
                 put("width", p.width);
                 put("height", p.height);
                 put("thickness", p.thickness);
-                put("youngs", p.youngs);
+                put("youngs", mlmat::modal::youngs_to_display(p.youngs));
                 put("density", p.density);
                 put("poisson", p.poisson);
             } else if (r.family == mlmat::modal::match_family::circular) {
@@ -1235,9 +1276,11 @@ public:
                 put("density", p.density);
                 put("air", p.air);
             } else {
-                put("youngs", p.youngs);
+                // the rod (and any line family without its own
+                // branch): the display units as everywhere
+                put("youngs", mlmat::modal::youngs_to_display(p.youngs));
                 put("density", p.density);
-                put("area", p.area);
+                put("area", mlmat::modal::area_to_display(p.area));
             }
         }
         putsym("type", "modal_fit");
@@ -1339,7 +1382,7 @@ public:
     // verb (the message below documents that in its description)
 
     message<> getfit_msg { this, "getfit",
-        "Reports the last analysis out the dumpout as one dictionary, emitted as fit dictionary followed by the registered name. The Max dict convention under the getfit verb ([route fit] feeds a dict object directly), and the pull-only dumpout carries nothing else per analysis. In the structure modes the dictionary carries the fitted parameterization (structure and its family keys, the damping triple, the fitted and claimed counts), the score, the mode count and the tolled per-family ranking -- hard-type it into a modal_decompose for an editable instrument, or feed it back to build that model. When the evidence bar refused every family, it carries structure partials plus the ranking. In partials mode: the summary (structure, modes, fundamental, t60, the fitted and rejected counts). The registered name is fixed per object and re-registered on every getfit, so copy it into your own named dict to keep a version.",
+        "Reports the last analysis out the dumpout as one dictionary, emitted as fit dictionary followed by the registered name. The Max dict convention under the getfit verb ([route fit] feeds a dict object directly), and the pull-only dumpout carries nothing else per analysis. In the structure modes the dictionary carries the fitted parameterization (structure and its family keys, the damping triple, the fitted and claimed counts -- the engineering-datasheet units throughout: youngs GPa, area square millimeters, inertia mm to the fourth, matching the decompose's attributes so hard-typing is unit-for-unit), the score, the mode count and the tolled per-family ranking -- hard-type it into a modal_decompose for an editable instrument, or feed it back to build that model. When the evidence bar refused every family, it carries structure partials plus the ranking. In partials mode: the summary (structure, modes, fundamental, t60, the fitted and rejected counts). The registered name is fixed per object and re-registered on every getfit, so copy it into your own named dict to keep a version.",
         MIN_FUNCTION {
             if (!m_last_fits.empty()) {
                 emit_fit_dict(min::object_base::maxobj(), m_last_fits,
@@ -2120,8 +2163,8 @@ public:
                     cerr << "mlmat.modal_fit: WARNING -- the fitted"
                             " wire gauge is physically impossible"
                             " (area "
-                         << pr.string_area
-                         << " m^2): the fit threaded unrelated"
+                         << mlmat::modal::area_to_display(pr.string_area)
+                         << " mm^2): the fit threaded unrelated"
                             " partials through the stiff-string"
                             " lattice; treat this family's result as"
                             " noise (the ranking is on the dumpout)."
