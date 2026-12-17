@@ -211,7 +211,7 @@ public:
     // matching solve
     attribute<symbol> structure { this, "structure", "auto",
         description {
-            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via getfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). The string, membrane, plate and circular fit two-parameter lattices: the string recovers the scale and the BENDING INHARMONICITY -- a real wire is not a string without stiffness, and the bending stretches the ideal harmonic ratios (the piano's stretched partials), so a real wire's deviant partials land on-ladder and get claimed instead of capped; membrane and plate recover the scale and the aspect (height over width, swept square to 4:1); circular recovers the scale and the AIR LOADING -- a real drum head is not a membrane in vacuum, and the enclosed cavity bends the ideal Bessel ratios (the swept strength spans the vacuum ladder to a strongly air-loaded drum, so a real head's deviant partials land on-ladder and get claimed instead of capped). Structure matching needs evidence: a family is only chosen when it claims more partials than twice the parameter count its fit actually used (one-parameter fits need 3, the two-parameter lattices 5 -- the string's inharmonicity at its ideal endpoint counts as one), and the two-parameter families pay a small toll sized by the overfitting reach of their second parameter -- a few partials cannot test a lattice, and when no family clears its bar the recording is re-rung as measured partials with a console explanation (the per-family scores stay in the getfit dictionary)."
+            "The model family: auto (the default) fits every line family and emits the best, with the residual ranking on demand via getfit. partials fits the measured partials directly -- the recording re-rung, constant shapes, nominal masses. bar, beam, rod and tube fit the family's one-scalar ladder against the partials and emit a real solve (physical frequencies with the fitted damping, real modal masses, real mode shapes -- a playable instrument with spatial pickups and exciters). The tube tries both sealed variants. The back-solve anchors the STANDARD quantity and solves the instrument's: a string fit anchors youngs at the canonical steel (the material is standard, the gauge is the instrument's) and solves the wire's cross-section from the measured stretch -- constrain youngs for another material, or area with a measured gauge to solve the material instead; a tube fit anchors the air at the canonical 20 C and solves the pipe's length -- pin the length to solve the air temperature instead. Note that maker-TUNED idiophones (a marimba's 1:4 mode tuning) break the ideal ladders -- auto names them by their measured ratios, usually the string family. Changing structure CLEARS an applied model dictionary (the dict is a model within the current mode -- switching modes retires it, with a model cleared announcement on the dumpout). The string, membrane, plate and circular fit two-parameter lattices: the string recovers the scale and the BENDING INHARMONICITY -- a real wire is not a string without stiffness, and the bending stretches the ideal harmonic ratios (the piano's stretched partials), so a real wire's deviant partials land on-ladder and get claimed instead of capped; membrane and plate recover the scale and the aspect (height over width, swept square to 4:1); circular recovers the scale and the AIR LOADING -- a real drum head is not a membrane in vacuum, and the enclosed cavity bends the ideal Bessel ratios (the swept strength spans the vacuum ladder to a strongly air-loaded drum, so a real head's deviant partials land on-ladder and get claimed instead of capped). Structure matching needs evidence: a family is only chosen when it claims more partials than twice the parameter count its fit actually used (one-parameter fits need 3, the two-parameter lattices 5 -- the string's inharmonicity at its ideal endpoint counts as one), and the two-parameter families pay a small toll sized by the overfitting reach of their second parameter -- a few partials cannot test a lattice, and when no family clears its bar the recording is re-rung as measured partials with a console explanation (the per-family scores stay in the getfit dictionary)."
         },
         range {"partials", "auto", "bar", "beam", "string", "rod", "tube", "membrane", "plate", "circular"},
         setter { MIN_FUNCTION {
@@ -1067,7 +1067,7 @@ public:
     // (the relayed getconstraints line), a bare registered name,
     // or a dict object's outlet straight into this inlet
     message<> constraints_msg { this, "constraints",
-        "Holds physical parameters constant during the fit, per structure family, from a sectioned dictionary. Each top-level key is a structure name whose sub-dictionary constrains that family: present keys are held at their values while the fit back-solves the rest against them, and the accepted keys are the physical ones getfit reports for that family, plus the damping triple. A family without a section stays at the canonical defaults. In auto every candidate family reads its own section, so one dictionary anchors every candidate at once and each section's keys mean what that family means -- the membrane section's density is areal, the bar section's volumetric. Constraining both members of a family's solve pair (a bar's length and youngs, a string's length, tension and youngs, a tube's length and temperature, a membrane's width, height and tension) evaluates that family as given instead of searching it. The dictionary replaces the whole constraint state, and an empty one clears every constraint. An applied model dictionary from the fit message takes precedence while it is applied. The constraints message takes constraints dictionary plus the name (the relayed getconstraints line), a bare registered name, or a dict object's outlet straight into this inlet.",
+        "Holds physical parameters constant during the fit, per structure family, from a sectioned dictionary. Each top-level key is a structure name whose sub-dictionary constrains that family: present keys are held at their values while the fit back-solves the rest against them, and the accepted keys are the physical ones getfit reports for that family, plus the damping triple. A family without a section stays at the canonical defaults. In auto every candidate family reads its own section, so one dictionary anchors every candidate at once and each section's keys mean what that family means -- the membrane section's density is areal, the bar section's volumetric. Constraining both members of a family's solve pairs (a bar's length and youngs, a string's length, tension, area and youngs, a tube's length and temperature, a membrane's width, height and tension) evaluates that family as given instead of searching it. The dictionary replaces the whole constraint state, and an empty one clears every constraint. An applied model dictionary from the fit message takes precedence while it is applied. The constraints message takes constraints dictionary plus the name (the relayed getconstraints line), a bare registered name, or a dict object's outlet straight into this inlet.",
         MIN_FUNCTION {
             if (args.empty())
                 return {};
@@ -2097,16 +2097,35 @@ public:
                 const auto fam_sel = fits[static_cast<size_t>(best)].family;
                 if (fam_sel == mlmat::modal::match_family::tube_open
                     || fam_sel == mlmat::modal::match_family::tube_stopped) {
-                    if (pr.temperature < -50.0 || pr.temperature > 100.0)
+                    // the anchored solve implies the PIPE LENGTH now,
+                    // so the threading shows up as an absurd pipe (a
+                    // pinned length still back-solves the air -- both
+                    // sides guarded)
+                    if (pr.temperature < -50.0 || pr.temperature > 100.0
+                        || pr.tube_length < 0.01 || pr.tube_length > 100.0)
                         cerr << "mlmat.modal_fit: WARNING -- the fitted"
-                                " tube temperature is "
-                             << pr.temperature
-                             << " C: physically impossible. The fit"
-                                " threaded unrelated partials through"
-                                " the tube ladder; treat this family's"
-                                " result as noise (the ranking is on"
-                                " the dumpout)." << endl;
+                                " tube is physically impossible (air"
+                                " at "
+                             << pr.temperature << " C, pipe length "
+                             << pr.tube_length
+                             << " m). The fit threaded unrelated"
+                                " partials through the tube ladder;"
+                                " treat this family's result as noise"
+                                " (the ranking is on the dumpout)."
+                             << endl;
                 }
+                if (fam_sel == mlmat::modal::match_family::string
+                    && (pr.string_area < 1.0e-9
+                        || pr.string_area > 1.0e-4))
+                    cerr << "mlmat.modal_fit: WARNING -- the fitted"
+                            " wire gauge is physically impossible"
+                            " (area "
+                         << pr.string_area
+                         << " m^2): the fit threaded unrelated"
+                            " partials through the stiff-string"
+                            " lattice; treat this family's result as"
+                            " noise (the ranking is on the dumpout)."
+                         << endl;
                 if (pr.density <= 0.0 || pr.tension <= 0.0
                     || (fam_sel != mlmat::modal::match_family::membrane
                         && fam_sel != mlmat::modal::match_family::circular

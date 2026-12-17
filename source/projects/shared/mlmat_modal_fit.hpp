@@ -555,6 +555,10 @@ struct structure_params_t {
     // string
     double tension = 80.0;
     bool tension_pinned = false;
+    // string (the stiffness pair: a pinned area solves the
+    // material, a pinned youngs anchors it -- the DEFAULT anchors
+    // youngs at the canonical steel and solves the wire's gauge)
+    bool string_area_pinned = false;
     // tube (the string and the tube carry their own canonical
     // lengths -- the wire and the pipe -- so a pinned "length"
     // routes to the active family)
@@ -787,7 +791,12 @@ inline void apply_pin_section(const pin_section_t& pins, structure_params_t& p)
     if (pins.has_density) p.density = pins.params.density;
     if (pins.has_area) p.area = pins.params.area;
     if (pins.has_inertia) p.inertia = pins.params.inertia;
-    if (pins.has_string_area) p.string_area = pins.params.string_area;
+    if (pins.has_string_area) {
+        p.string_area = pins.params.string_area;
+        p.string_area_pinned = true;   // the stiffness pair's flip:
+                                       // the measured gauge solves the
+                                       // material
+    }
     if (pins.has_thickness) p.thickness = pins.params.thickness;
     if (pins.has_poisson) p.poisson = pins.params.poisson;
     if (pins.has_elements) p.elements = pins.params.elements;
@@ -855,11 +864,12 @@ inline bool family_fully_pinned(match_family fam, const structure_params_t& p)
         case match_family::beam:
             return p.youngs_pinned && p.length_pinned;
         case match_family::string:
-            // the stiffness is in the frequencies now: a string
-            // needs ALL THREE (tension, length, youngs) before
-            // there is nothing left to fit
+            // the stiffness is in the frequencies and the
+            // stiffness pair is (area, youngs): a string needs
+            // the scale pair (length, tension) AND the stiffness
+            // pair closed before there is nothing left to fit
             return p.tension_pinned && p.length_pinned
-                && p.youngs_pinned;
+                && p.youngs_pinned && p.string_area_pinned;
         case match_family::rod:
             return p.youngs_pinned && p.length_pinned;
         case match_family::tube_open:
@@ -987,48 +997,98 @@ inline void backsolve_from_f1(match_family fam, structure_params_t& p, double f1
             break;
         }
         case match_family::string: {
-            // the wire's bending moment is DERIVED from its (round)
-            // cross-section: I = A^2 / (4 pi)
+            // THE ANCHORED STIFF STRING (the piano round, second
+            // cut): the material is the standard quantity and the
+            // gauge the instrument's -- the observables fix the
+            // invariants T/A and E*A, and the DEFAULT anchors
+            // youngs at the canonical steel (or your pinned
+            // material) and solves the WIRE GAUGE from the
+            // measured inharmonicity. a pinned area flips the
+            // pair (the measured gauge solves the material); the
+            // floor-B fit carries the IDEAL annotation -- an
+            // unmeasurable stretch determines no gauge
             const double mu = p.density * p.string_area;
-            p.inertia = string_inertia(p.string_area);
-            if (p.youngs_pinned) {
-                // the stiffness is pinned: the exact closed forms
-                // (f1^2 = (T + C/L^2) / (4 mu L^2), C = pi^2 E I)
-                const double C = pi * pi * p.youngs * p.inertia
-                    / (p.length * p.length);
+            if (stiff_b < 1.0e-7 && !p.youngs_pinned
+                && !p.string_area_pinned) {
+                p.youngs = 0.0;
+                p.inertia = 0.0;
                 if (p.tension_pinned && !p.length_pinned) {
-                    // length solved: 4 mu f1^2 L^4 - T L^2 - C = 0
-                    const double disc = std::sqrt(p.tension * p.tension
-                        + 16.0 * mu * f1 * f1 * C);
-                    p.length = std::sqrt((p.tension + disc)
-                        / (8.0 * mu * f1 * f1));
-                } else {
-                    // tension solved: T = 4 mu L^2 f1^2 - C (a
-                    // negative result is the impossible-wire
-                    // guard's business, not ours to clamp)
-                    p.tension = 4.0 * mu * p.length * p.length
-                        * f1 * f1 - C;
+                    p.length = std::sqrt(p.tension / mu)
+                        * std::sqrt(1.0 + stiff_b) / (2.0 * f1);
+                } else if (!p.tension_pinned) {
+                    p.tension = mu * std::pow(2.0 * p.length * f1, 2.0)
+                        / (1.0 + stiff_b);
                 }
-            } else if (p.tension_pinned && !p.length_pinned) {
-                p.length = std::sqrt(p.tension / mu)
-                    * std::sqrt(1.0 + stiff_b) / (2.0 * f1);
-            } else {
-                // the default: tension at the FITTED inharmonicity
-                p.tension = mu * std::pow(2.0 * p.length * f1, 2.0)
-                    / (1.0 + stiff_b);
-                // the youngs implied by the fitted stretch; below
-                // the 1e-7 floor the fit found no measurable
-                // stiffness and the dict carries the IDEAL
-                // annotation (youngs 0, inertia 0 -- the round
-                // trip builds the same string)
+                break;
+            }
+            if (p.tension_pinned && p.length_pinned) {
+                // the scale over-determined: the gauge from the
+                // scale, the material from the stretch
+                p.string_area = p.tension * (1.0 + stiff_b)
+                    / (4.0 * p.density * p.length * p.length
+                       * f1 * f1);
+                p.inertia = string_inertia(p.string_area);
+                if (!p.youngs_pinned)
+                    p.youngs = 4.0 * stiff_b * p.tension
+                        * p.length * p.length
+                        / (pi * p.string_area * p.string_area);
+                break;
+            }
+            if (p.string_area_pinned) {
+                // the measured gauge: the scale at YOUR wire, the
+                // material solved from the stretch -- or the IDEAL
+                // annotation when the stretch is unmeasurable (a
+                // floor-B fit determines no material)
+                if (!p.tension_pinned)
+                    p.tension = mu * std::pow(2.0 * p.length * f1, 2.0)
+                        / (1.0 + stiff_b);
+                else
+                    p.length = std::sqrt(p.tension / mu)
+                        * std::sqrt(1.0 + stiff_b) / (2.0 * f1);
+                p.inertia = string_inertia(p.string_area);
                 if (stiff_b < 1.0e-7) {
                     p.youngs = 0.0;
                     p.inertia = 0.0;
+                } else if (!p.youngs_pinned) {
+                    p.youngs = stiff_b * p.tension * p.length
+                        * p.length / (pi * pi * p.inertia);
+                }
+                break;
+            }
+            // the DEFAULT (and the pinned material): youngs is
+            // the ANCHOR, the gauge solved from the invariants
+            //   A = 16 rho B L^4 f1^2 / (pi E (1+B))   [E*A]
+            //   T = rho A (2 L f1)^2 / (1+B)          [T/A]
+            // (the tension-pinned corner: the sixth-root length
+            // from the pair)
+            {
+                const double E = p.youngs;
+                if (p.tension_pinned && !p.length_pinned) {
+                    //   A = T(1+B)/(4 rho L^2 f1^2) and
+                    //   A^2 = 4 B T L^2 /(pi E) ->
+                    //   L^6 = pi E T (1+B)^2 / (64 B rho^2 f1^4)
+                    const double x = pi * E * p.tension
+                        * std::pow(1.0 + stiff_b, 2.0)
+                        / (64.0 * stiff_b * p.density * p.density
+                           * std::pow(f1, 4.0));
+                    p.length = std::pow(x, 1.0 / 6.0);
+                    p.string_area = p.tension * (1.0 + stiff_b)
+                        / (4.0 * p.density * p.length * p.length
+                           * f1 * f1);
                 } else {
-                    p.youngs = stiff_b * p.tension * p.length * p.length
-                        / (pi * pi * p.inertia);
+                    p.string_area = 16.0 * p.density * stiff_b
+                        * std::pow(p.length, 4.0) * f1 * f1
+                        / (pi * E * (1.0 + stiff_b));
                 }
             }
+            // the tension at the implied/pinned gauge and length
+            {
+                const double mu2 = p.density * p.string_area;
+                if (!p.tension_pinned)
+                    p.tension = mu2 * std::pow(2.0 * p.length * f1, 2.0)
+                        / (1.0 + stiff_b);
+            }
+            p.inertia = string_inertia(p.string_area);
             break;
         }
         case match_family::rod: {
@@ -1040,13 +1100,23 @@ inline void backsolve_from_f1(match_family fam, structure_params_t& p, double f1
         }
         case match_family::tube_open:
         case match_family::tube_stopped: {
+            // THE ANCHORED TUBE (the piano round's sibling): the
+            // air temperature is the standard quantity (~always
+            // 20 C) and the pipe length the instrument's -- the
+            // DEFAULT anchors the air at the canonical (or your
+            // pinned) temperature and solves the PIPE LENGTH. a
+            // pinned length flips the pair (the measured pipe
+            // solves the air). the old default was backwards and
+            // back-solved the temperature against the canonical
+            // 0.5 m pipe -- the -222 C class of confident
+            // absurdities
             const bool stopped = fam == match_family::tube_stopped;
-            if (p.temperature_pinned && !p.length_pinned) {
-                const double c = 331.3 + 0.606 * p.temperature;
-                p.tube_length = c / (stopped ? 4.0 : 2.0) / f1;
-            } else {
+            if (p.length_pinned && !p.temperature_pinned) {
                 const double c = p.tube_length * f1 * (stopped ? 4.0 : 2.0);
                 p.temperature = (c - 331.3) / 0.606;
+            } else {
+                const double c = 331.3 + 0.606 * p.temperature;
+                p.tube_length = c / (stopped ? 4.0 : 2.0) / f1;
             }
             break;
         }
@@ -1407,13 +1477,15 @@ inline match_result_t fit_structure(match_family fam,
         // stiffness, and the bending stretches the harmonic ratios
         // (the piano's stretched partials), so a real wire's
         // deviant partials land on-ladder and get claimed instead
-        // of capped. a PINNED youngs pins the strength through the
-        // physics instead: B and the back-solved tension imply one
-        // another, and B << 1 makes the fixed point contract in a
-        // couple of passes (T = 4 mu L^2 f1^2 - C, then B = C/T)
-        if (res.params.youngs_pinned) {
-            // B and the back-solved scalar imply one another; the
-            // fixed point contracts in a couple of passes (B << 1)
+        // of capped. the FIXED POINT runs only when the stiffness
+        // pair is closed by pins (a pinned youngs AND a pinned
+        // area determine B through the physics -- B and the
+        // back-solved scalar imply one another, and B << 1 makes
+        // the fixed point contract in a couple of passes); with
+        // the gauge free (the anchored default or a pinned
+        // material) the sweep measures B directly and nothing is
+        // self-consistent to resolve
+        if (res.params.youngs_pinned && res.params.string_area_pinned) {
             const double mu = res.params.density * res.params.string_area;
             const double D = 3.14159265358979323846
                 * 3.14159265358979323846 * res.params.youngs
@@ -1736,7 +1808,6 @@ inline long select_family(const std::vector<match_result_t>& fits,
 {
     long best = -1;
     double best_s = 1.0e30;
-    long best_intr = 0;
     for (size_t i = 0; i < fits.size(); ++i) {
         const match_result_t& f = fits[i];
         long nclaimed = 0;
@@ -1749,18 +1820,28 @@ inline long select_family(const std::vector<match_result_t>& fits,
         const double toll = family_toll_rate(f.family) * dist_cap
             * static_cast<double>(used - 1);
         const double s = f.score + toll;
-        // the OCCAM TIE-BREAK: identical tolled scores go to the
-        // SIMPLER family -- the string's B=0 endpoint IS the rod's
-        // and the open tube's ladder, unidentifiable from
-        // frequencies, and a flute must not become a string by
-        // sweep order. otherwise the earlier family in the sweep
-        // keeps exact ties
-        const long intr = family_fit_params(f.family);
-        if (s < best_s
-            || (s == best_s && best >= 0 && intr < best_intr)) {
-            best_s = s;
+        if (best < 0) {
             best = static_cast<long>(i);
-            best_intr = intr;
+            best_s = s;
+            continue;
+        }
+        // THE NEAR-TIE MARGIN: scores within one part in a
+        // million are ONE FIT. the float-path noise between
+        // identical ladders runs ~1e-8 relative (the string's
+        // B-floor ladder and the rod's compute the same
+        // spectrum through different arithmetic -- the field
+        // evidence: a guitar take at floor-B "lost" to the rod
+        // by 1.4e-10), so a challenger must beat the incumbent
+        // by MORE than the margin to displace it, and the SWEEP
+        // ORDER decides near-ties -- the string's position is
+        // the package's harmonic identity (the marimba
+        // precedent; a guitar must not become a rod by float
+        // dust). a genuinely better fit (10x, the stretched
+        // wire) clears the margin trivially
+        const double margin = 1.0e-6 * std::fabs(best_s) + 1.0e-12;
+        if (s < best_s - margin) {
+            best = static_cast<long>(i);
+            best_s = s;
         }
     }
     return best;

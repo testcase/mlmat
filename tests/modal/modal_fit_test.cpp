@@ -948,58 +948,159 @@ static void match_tests()
             check_close(evaluate_f1(match_family::string, p), f_ideal, 1.0e-12,
                         "stiff: youngs 0 evaluates ideal");
         }
-        // the two-parameter fit: a piano wire's stretched partials
-        // recover B, the tension and the youngs
+        // THE ANCHORED FIT (the piano round, second cut): the
+        // material is the standard quantity and the gauge the
+        // instrument's -- the default anchors youngs at the
+        // canonical steel and solves the WIRE GAUGE from the
+        // measured stretch (the invariants T/A and E*A). the pin
+        // pair (area | youngs) flips either way
         {
-            const double rho = 7850.0, A = 5.0e-7, L = 0.65, T = 600.0;
-            const double B = 1.0e-4;
-            const double E = B * T * L * L
-                / (pi * pi * string_inertia(A));
-            const double f1 = std::sqrt(T / (rho * A)) / (2.0 * L)
-                * std::sqrt(1.0 + B);
-            const auto lad = family_ladder(match_family::string, 12, 1.0, B);
+            // a steel wire: the anchor reproduces the generating
+            // profile exactly
+            const double rho = 7850.0, A = 5.0e-7, L = 0.65;
+            const double Es = 2.0e11;
+            const double Bs = 1.0e-4;
+            const double Ts = pi * pi * Es * string_inertia(A)
+                / (Bs * L * L);
+            const double f1s = std::sqrt(Ts / (rho * A)) / (2.0 * L)
+                * std::sqrt(1.0 + Bs);
+            const auto lad = family_ladder(match_family::string, 12, 1.0,
+                                          Bs);
             std::vector<fit_track_t> rows;
             for (size_t i = 0; i < lad.size(); ++i)
-                rows.push_back(mrow(f1 * lad[i], 2.0, 1.0));
+                rows.push_back(mrow(f1s * lad[i], 2.0, 1.0));
             fit_config_t cfg;
             structure_params_t canon;
             canon.density = rho;
-            canon.string_area = A;
             canon.length = L;
             canon.length_pinned = true;
             match_result_t r = fit_structure(match_family::string, rows,
                                              canon, cfg);
-            check_close(r.f1, f1, 1.0e-4, "stiff: f1 recovered");
-            // the tension at the FITTED inharmonicity
-            check_close(r.params.tension, T, 1.0e-3,
-                        "stiff: tension recovered at the fitted B");
-            check_close(r.params.youngs, E, 5.0e-3,
-                        "stiff: the implied youngs recovered");
-            check(r.params.youngs > 1.0e9 && r.params.inertia > 0.0,
-                  "stiff: the wire's youngs and inertia emitted");
-            // the pinned youngs: the fixed point (no sweep), the
-            // tension solved through the closed form
-            structure_params_t pins;
-            pins.density = rho;
-            pins.string_area = A;
-            pins.length = L;
-            pins.length_pinned = true;
-            pins.youngs = E;
-            pins.youngs_pinned = true;
-            match_result_t rp = fit_structure(match_family::string, rows,
-                                              pins, cfg);
-            check_close(rp.params.tension, T, 1.0e-3,
-                        "stiff: the pinned youngs solves the tension");
-            check_close(rp.f1, f1, 1.0e-6,
-                        "stiff: the pinned youngs keeps f1");
-            // fully pinned: the exact evaluation
-            pins.tension = T;
-            pins.tension_pinned = true;
-            match_result_t re = fit_structure(match_family::string, rows,
-                                               pins, cfg);
-            check(re.evaluated, "stiff: length+tension+youngs = evaluation");
-            check_close(re.f1, evaluate_f1(match_family::string, pins),
-                        1.0e-12, "stiff: the evaluated f1 is the parameters'");
+            check_close(r.f1, f1s, 1.0e-4, "anchor: f1 recovered");
+            check_close(r.params.string_area, A, 1.0e-2,
+                        "anchor: the implied gauge is the steel wire");
+            check_close(r.params.tension, Ts, 1.0e-2,
+                        "anchor: the tension at the implied gauge");
+            check(r.params.youngs == 2.0e11,
+                  "anchor: the emitted youngs is the steel anchor");
+            check_close(evaluate_f1(match_family::string, r.params),
+                        f1s, 1.0e-6,
+                        "anchor: the emission is self-consistent");
+            // a NON-steel wire under the default anchor: the gauge
+            // absorbs the material (the E*A invariant) and the
+            // model stays exact -- constrain youngs for the true
+            // profile
+            const double En = 1.291e11;
+            const double Tn = pi * pi * En * string_inertia(A)
+                / (Bs * L * L);
+            const double f1n = std::sqrt(Tn / (rho * A)) / (2.0 * L)
+                * std::sqrt(1.0 + Bs);
+            const auto ladn = family_ladder(match_family::string, 12, 1.0,
+                                            Bs);
+            std::vector<fit_track_t> rowsn;
+            for (size_t i = 0; i < ladn.size(); ++i)
+                rowsn.push_back(mrow(f1n * ladn[i], 2.0, 1.0));
+            match_result_t rn = fit_structure(match_family::string, rowsn,
+                                              canon, cfg);
+            check_close(evaluate_f1(match_family::string, rn.params),
+                        f1n, 1.0e-6,
+                        "anchor: a non-steel wire's model stays exact");
+            check_close(rn.params.string_area,
+                        A * En / Es, 1.0e-2,
+                        "anchor: the gauge absorbs the material");
+            // the PINNED MATERIAL: the true profile recovered
+            structure_params_t mat;
+            mat.density = rho;
+            mat.length = L;
+            mat.length_pinned = true;
+            mat.youngs = En;
+            mat.youngs_pinned = true;
+            match_result_t rm = fit_structure(match_family::string, rowsn,
+                                              mat, cfg);
+            check_close(rm.params.string_area, A, 1.0e-2,
+                        "anchor: the pinned material recovers the gauge");
+            check_close(rm.params.tension, Tn, 1.0e-2,
+                        "anchor: the pinned material recovers the tension");
+            // the MEASURED GAUGE: the pair flips, the material
+            // solved
+            structure_params_t meas;
+            meas.density = rho;
+            meas.length = L;
+            meas.length_pinned = true;
+            meas.string_area = A;
+            meas.string_area_pinned = true;
+            match_result_t rg = fit_structure(match_family::string, rowsn,
+                                              meas, cfg);
+            check_close(rg.params.youngs, En, 5.0e-3,
+                        "anchor: the measured gauge solves the material");
+            check_close(rg.params.tension, Tn, 1.0e-2,
+                        "anchor: the measured gauge solves the tension");
+            // the FIXED POINT (both stiffness pins, the scale free)
+            structure_params_t both;
+            both.density = rho;
+            both.length = L;
+            both.length_pinned = true;
+            both.string_area = A;
+            both.string_area_pinned = true;
+            both.youngs = En;
+            both.youngs_pinned = true;
+            match_result_t rfix = fit_structure(match_family::string,
+                                                rowsn, both, cfg);
+            check_close(rfix.f1, f1n, 1.0e-4,
+                        "anchor: the fixed point keeps f1");
+            // fully pinned: the exact evaluation (both pairs closed)
+            both.tension = Tn;
+            both.tension_pinned = true;
+            match_result_t re = fit_structure(match_family::string, rowsn,
+                                              both, cfg);
+            check(re.evaluated, "anchor: the closed pairs = evaluation");
+            check_close(re.f1, evaluate_f1(match_family::string, both),
+                        1.0e-12, "anchor: the evaluated f1 is the"
+                        " parameters'");
+        }
+        // THE NEAR-TIE MARGIN (the guitar's field evidence): a
+        // floor-B string and a rod compute the same spectrum
+        // through different arithmetic and their scores differ by
+        // float dust -- the margin keeps the sweep order (the
+        // string's position is the package's harmonic identity),
+        // and a genuinely better fit clears it trivially
+        {
+            std::vector<match_result_t> fits;
+            match_result_t ms;
+            ms.family = match_family::string;
+            ms.score = 1.0e-3;
+            ms.params.youngs = 0.0;   // the ideal annotation: used 1
+            ms.claimed.assign(8, 0);
+            match_result_t mr;
+            mr.family = match_family::rod;
+            mr.score = 1.0e-3 * (1.0 - 1.0e-8);   // better by float dust
+            mr.claimed.assign(8, 0);
+            fits.push_back(ms);
+            fits.push_back(mr);
+            check(select_family(fits, 0.009) == 0,
+                  "near-tie: float dust does not displace the sweep"
+                  " order (the string keeps the tie)");
+            fits[1].score = 1.0e-4;   // a genuine 10x
+            check(select_family(fits, 0.009) == 1,
+                  "near-tie: a genuine margin displaces");
+        }
+        // THE ANCHORED TUBE: the default anchors the air at the
+        // canonical 20 C and solves the PIPE LENGTH (the air is
+        // the standard quantity, the pipe the instrument's)
+        {
+            const double Lgen = 1.2;
+            const double c = 331.3 + 0.606 * 20.0;
+            const double f1 = c / (2.0 * Lgen);   // the open pipe
+            std::vector<fit_track_t> rows;
+            for (int i = 1; i <= 5; ++i)
+                rows.push_back(mrow(f1 * i, 2.0, 1.0));
+            fit_config_t cfg;
+            match_result_t r = fit_structure(match_family::tube_open, rows,
+                                             structure_params_t{}, cfg);
+            check_close(r.params.tube_length, Lgen, 1.0e-9,
+                        "tube anchor: the implied pipe length recovered");
+            check_close(r.params.temperature, 20.0, 1.0e-12,
+                        "tube anchor: the air stays at the canonical");
         }
         // the ideal endpoint: a harmonic spectrum reports the IDEAL
         // annotation (youngs 0, inertia 0), not a rubber band
