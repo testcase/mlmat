@@ -149,11 +149,11 @@ public:
         },
         range {1, 32}
     };
-    attribute<number> samplerate { this, "samplerate", 44100,
+    attribute<number> samplerate { this, "samplerate", 0,
         description {
-            "The analysis sample rate (match mlmat.buffer_stft's output rate, which is the MSP rate unless it resampled)."
+            "The analysis sample rate: 0 (the default) follows Max's current rate, resolved on every analysis so a mid-session device change propagates. Set it explicitly only when mlmat.buffer_stft's output rate differs from the MSP rate -- an unresampled analysis of a buffer whose file rate differs. These three (fftsize, overlap, samplerate) must match the mlmat.buffer_stft that produced the input: they set the frame spacing in seconds, and a mismatch scales every decay rate the fit reports."
         },
-        range {1.0, 192000.0}
+        range {0.0, 192000.0}
     };
 
     // the fit gates
@@ -1550,7 +1550,13 @@ public:
             mlmat::modal::fit_config_t cfg;
             cfg.hop_samples = static_cast<double>(fftsize)
                 / static_cast<double>(overlap);
-            cfg.samplerate = static_cast<double>(samplerate);
+            // @samplerate 0 (the default) follows Max's CURRENT
+            // rate, resolved per analysis (a device change
+            // mid-session propagates); an explicit value is the
+            // override for resampled/buffer-rate workflows
+            cfg.samplerate = (static_cast<double>(samplerate) > 0.0)
+                ? static_cast<double>(samplerate)
+                : static_cast<double>(max::sys_getsr());
             cfg.min_lifetime = static_cast<long>(min_lifetime);
             cfg.fit_floor_db = static_cast<double>(fit_floor_db);
             cfg.max_freq_drift = static_cast<double>(max_freq_drift);
