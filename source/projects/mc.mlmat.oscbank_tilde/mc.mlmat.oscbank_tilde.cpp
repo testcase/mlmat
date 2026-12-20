@@ -150,7 +150,6 @@ public:
 
 
         const long n_real = std::max(0L, in_chans - 1);
-        const size_t columns = S.bank ? S.bank->columns : 0;
         const bool replicate_on = static_cast<bool>(replicate);
 
         const bool fast_path = (n_real <= 1) && replicate_on;

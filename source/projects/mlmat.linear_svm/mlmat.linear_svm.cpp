@@ -276,7 +276,6 @@ public:
 
 
         size_t training_dimensionality;
-        size_t numClasses;
     
         auto in_matrix = object_method(inputs, _jit_sym_getindex, 0);
         auto out_predictions = object_method(outputs, _jit_sym_getindex, 0);
@@ -306,8 +305,6 @@ public:
             cerr << s.what() << endl;
             goto out;
         }
-        
-        numClasses = m_model.model->svm.NumClasses();
         
         // Set the dimensionality according to whether the intercept was fit
         // (with an intercept the parameters carry one extra row).

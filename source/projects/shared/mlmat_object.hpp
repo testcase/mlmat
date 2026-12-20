@@ -16,6 +16,7 @@
 #include <mlpack/prereqs.hpp>
 //#include <mlpack/core/util/io.hpp>
 #include <mlpack/methods/preprocess/scaling_model.hpp>
+#include "mlmat_model_format.hpp"
 
 
 // retrieve maxob from jitter obj
@@ -43,7 +44,13 @@ inline void save_model_file(const c74::min::atoms& args,
             c74::max::path_toabsolutesystempath(path, filename, fullpath);
             c74::max::path_nameconform(fullpath, native_path, c74::max::PATH_STYLE_NATIVE, c74::max::PATH_TYPE_PATH);
             try {
-                mlpack::Save(std::string(fullpath), model_description, model, true);
+                // the modern DataOptions API (the deprecated name-keyed
+                // overload leaves in mlpack 5): the file's top-level key
+                // is the fixed "model", and the format stamp rides inside
+                // the serializable model itself
+                mlpack::PlainDataOptions opts;
+                opts.Fatal() = true;
+                mlpack::Save(std::string(fullpath), model, opts);
             }
             catch (const std::runtime_error& s) {
                 std::throw_with_nested(std::runtime_error("Error writing model file to disk."));
@@ -54,7 +61,9 @@ inline void save_model_file(const c74::min::atoms& args,
                 c74::max::path_toabsolutesystempath(path, filename, fullpath);
                 c74::max::path_nameconform(fullpath, native_path, c74::max::PATH_STYLE_NATIVE, c74::max::PATH_TYPE_PATH);
                 try {
-                    mlpack::Save(std::string(fullpath), model_description, model, true);
+                    mlpack::PlainDataOptions opts;
+                    opts.Fatal() = true;
+                    mlpack::Save(std::string(fullpath), model, opts);
                 }
                 catch (const std::runtime_error& s) {
                     std::throw_with_nested(std::runtime_error("Error writing model file to disk."));
@@ -81,10 +90,18 @@ public:
     long dim0 = 0;//this is lame but cant see how else to do this. only needed for mode 0 with 2d reference matrix
     long dimcount = 1; //the horror
     bool autoscale = false;
+    // the format stamp (mlmat_model_format.hpp): every save writes it,
+    // every load path pre-scans for it before mlpack::Load runs -- a
+    // stamp-less file is refused before any model object is ever
+    // constructed, because mlpack's deserialization is not
+    // exception-safe and a format-mismatched file can crash the host
+    // mid-unwind (the std::exception catches cannot catch a segv)
+    std::string format = mlmat::model_format_stamp;
     template<typename Archive>
 
     void serialize(Archive& ar, const uint32_t /* version */)
     {
+        ar(CEREAL_NVP(format));
         ar(CEREAL_NVP(model));
         ar(CEREAL_NVP(autoscale));
         ar(CEREAL_NVP(scaler));
@@ -363,7 +380,21 @@ public:
         },
         c74::min::setter { MIN_FUNCTION {
             if(args[0] != c74::min::k_sym__empty) {
-                load_model_file(args);
+                // the catch EVERY load path needs (the som/sparse_
+                // autoencoder lesson): load_model_file THROWS -- a
+                // stale file's format-gate refusal, a missing file
+                // from the path constructor, a load failure from
+                // mlpack -- and the exception escaping an attribute
+                // setter propagates through min_attr_setter and the
+                // instantiation-arg machinery into Max's event loop:
+                // std::terminate, SIGABRT (the field crash: the
+                // gate fired correctly on the 2022 file, the
+                // refusal killed Max through exactly this hole)
+                try {
+                    load_model_file(args);
+                } catch (const std::exception& s) {
+                    cerr << s.what() << "\n";
+                }
             }
             return args;
         }}
@@ -410,8 +441,15 @@ public:
         c74::min::path p {f, c74::min::path::filetype::any};
         
         if(p) {
+            // THE FORMAT GATE: refuse a stamp-less file before any model
+            // object is constructed (see mlmat_model_format.hpp)
+            if (!mlmat::model_file_is_current(std::string(p)))
+                throw std::runtime_error(
+                    mlmat::model_file_stale_message(std::string(p)));
             try {
-                mlpack::Load(std::string(p), classname(), m_model, true);
+                mlpack::PlainDataOptions opts;
+                opts.Fatal() = true;
+                mlpack::Load(std::string(p), m_model, opts);
             } catch (const std::runtime_error& s) {
                 std::throw_with_nested(std::runtime_error("Error reading model file from disk."));
             }
@@ -569,7 +607,21 @@ public:
         },
         c74::min::setter { MIN_FUNCTION {
             if(args[0] != c74::min::k_sym__empty) {
-                load_model_file(args);
+                // the catch EVERY load path needs (the som/sparse_
+                // autoencoder lesson): load_model_file THROWS -- a
+                // stale file's format-gate refusal, a missing file
+                // from the path constructor, a load failure from
+                // mlpack -- and the exception escaping an attribute
+                // setter propagates through min_attr_setter and the
+                // instantiation-arg machinery into Max's event loop:
+                // std::terminate, SIGABRT (the field crash: the
+                // gate fired correctly on the 2022 file, the
+                // refusal killed Max through exactly this hole)
+                try {
+                    load_model_file(args);
+                } catch (const std::exception& s) {
+                    cerr << s.what() << "\n";
+                }
             }
             return args;
         }}
@@ -619,8 +671,15 @@ public:
         c74::min::path p {f, c74::min::path::filetype::any};
         
         if(p) {
+            // THE FORMAT GATE: refuse a stamp-less file before any model
+            // object is constructed (see mlmat_model_format.hpp)
+            if (!mlmat::model_file_is_current(std::string(p)))
+                throw std::runtime_error(
+                    mlmat::model_file_stale_message(std::string(p)));
             try {
-                mlpack::Load(std::string(p), classname(), m_model, true);
+                mlpack::PlainDataOptions opts;
+                opts.Fatal() = true;
+                mlpack::Load(std::string(p), m_model, opts);
             } catch (const std::runtime_error& s) {
                 std::throw_with_nested(std::runtime_error("Error reading model file from disk."));
             }

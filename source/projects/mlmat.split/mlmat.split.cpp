@@ -310,14 +310,12 @@ void max_mlmat_jit_matrix(max_jit_wrapper *x, t_symbol *s, short argc,t_atom *ar
     {
         t_jit_err err = JIT_ERR_NONE;
         void *j = nullptr;
-        
-        void *p, *mop;
+
+        void *mop;
 
 
         if (!(mop=max_jit_obex_adornment_get(x,_jit_sym_jit_mop)))
             jit_error_code(x,err);
-
-        p = object_method(mop,_jit_sym_getinput,2);
 
         j = max_jit_obex_jitob_get(x);
     

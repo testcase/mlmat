@@ -1438,7 +1438,6 @@ public:
 
         if (output.channel_count() < 1)
             return;
-        auto in = input.samples(0);
 
         // grab the published snapshot once and mark it in use
         const int si = m_active_snap.load(std::memory_order_acquire);

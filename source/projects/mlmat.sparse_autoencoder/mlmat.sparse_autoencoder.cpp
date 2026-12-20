@@ -117,12 +117,19 @@ public:
        if(!args.empty()) {
            f.push_back(args[0]);
        }
-       
+
        path p {f, path::filetype::any};
 
        if(p) {
+           // THE FORMAT GATE (mlmat_model_format.hpp): refuse a
+           // stamp-less file before mlpack::Load ever runs
+           if (!mlmat::model_file_is_current(std::string(p)))
+               throw std::runtime_error(
+                   mlmat::model_file_stale_message(std::string(p)));
            try {
-               mlpack::Load(string(p), "sparse_autoencoder", m_model, true);
+               mlpack::PlainDataOptions opts;
+               opts.Fatal() = true;
+               mlpack::Load(std::string(p), m_model, opts);
            } catch (const std::runtime_error& s) {
                std::throw_with_nested(std::runtime_error("Error reading model file from disk."));
            }
@@ -434,7 +441,7 @@ MIN_EXTERNAL(mlmat_sparse_autoencoder);
 void max_jit_mlmat_mproc(max_jit_wrapper *x, void *mop)
 {
     t_jit_err err =JIT_ERR_NONE;
-    void *o,*p, *j;
+    void *o,*p;
     t_atom a;
     long outputmode = max_jit_mop_getoutputmode(x);
 
@@ -442,8 +449,7 @@ void max_jit_mlmat_mproc(max_jit_wrapper *x, void *mop)
 
         // send in link list that includes only output 2
         t_linklist * op =  static_cast<t_linklist*>(object_method(mop,_jit_sym_getoutputlist));
-        j = max_jit_obex_jitob_get(x);
-        
+
         t_linklist *outputlist = linklist_new();
         linklist_append(outputlist, linklist_getindex(op, 0));
 

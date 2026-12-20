@@ -70,7 +70,10 @@ public:
 
         if(m_first_run && (m_initialization == sample)) {
             for(auto i=0;i<m_nodes->n_cols;i++) {
-                int elem = mlpack::RandInt(data.n_cols);
+                // RandInt takes int (mlpack's signature); the explicit
+                // cast is the conversion the compiler was already
+                // inserting -- now visible instead of warned
+                int elem = mlpack::RandInt(static_cast<int>(data.n_cols));
                 m_nodes->col(i) = data.col(elem);
             }
             m_first_run = false;
@@ -133,7 +136,10 @@ public:
 
         if(m_first_run && (m_initialization == sample)) {
             for(auto i=0;i<m_nodes->n_cols;i++) {
-                int elem = mlpack::RandInt(data.n_cols);
+                // RandInt takes int (mlpack's signature); the explicit
+                // cast is the conversion the compiler was already
+                // inserting -- now visible instead of warned
+                int elem = mlpack::RandInt(static_cast<int>(data.n_cols));
                 m_nodes->col(i) = data.col(elem);
             }
             m_first_run = false;

@@ -379,7 +379,7 @@ void mlmat_spectral_reassign_assist(void* x, void* b, long io, long index, char*
         case 2:
             switch (index) {
                 case 0:
-                    snprintf(s, 64, "(matrix) amplitudes (plane 0), reassigned frequencies in Hz (plane 1), phases in radians (plane 2)");
+                    snprintf(s, 64, "amplitudes, reassigned frequencies in Hz, phases");
                     break;
                 default:
                     snprintf(s, 64, "dumpout");

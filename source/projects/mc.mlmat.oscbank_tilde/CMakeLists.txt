@@ -19,7 +19,7 @@ add_library(
 	${SOURCE_FILES}
 )
 
-include_directories(
+include_directories(SYSTEM
 	"${C74_INCLUDES}"
 	"../shared"
 )
@@ -72,7 +72,7 @@ set_target_properties(${PROJECT_NAME}_docgen PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/docgen"
     RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/docgen")
 
-target_include_directories(${PROJECT_NAME}_docgen PRIVATE
+target_include_directories(${PROJECT_NAME}_docgen SYSTEM PRIVATE
     "${C74_INCLUDES}"
     "${C74_MIN_API_DIR}/test"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/docgen"

@@ -966,7 +966,7 @@ void max_mlmat_jit_matrix(max_jit_wrapper *x, t_symbol *s, short argc,t_atom *ar
 void max_jit_mlmat_mproc(max_jit_wrapper *x, void *mop)
 {
     t_jit_err err =JIT_ERR_NONE;
-    void *o,*p, *j;
+    void *o,*p;
     t_atom a;
     long outputmode = max_jit_mop_getoutputmode(x);
     
@@ -974,8 +974,7 @@ void max_jit_mlmat_mproc(max_jit_wrapper *x, void *mop)
         
         // send in link list that includes only output 2
         t_linklist * op =  static_cast<t_linklist*>(object_method(mop,_jit_sym_getoutputlist));
-        j = max_jit_obex_jitob_get(x);
-        
+
         t_linklist *outputlist = linklist_new();
         linklist_append(outputlist, linklist_getindex(op, 1));
         

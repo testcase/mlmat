@@ -57,9 +57,15 @@ public:
             path p {f, path::filetype::any};
 
             // load into a temporary first, so a failed read leaves any
-            // previously loaded dataset intact
+            // previously loaded dataset intact. the modern DataOptions
+            // API (the deprecated (fatal, transpose) overload leaves in
+            // mlpack 5) -- a dataset file, not a model file: no format
+            // stamp applies, matrix loads are exception-safe
             auto dataset = std::make_unique<arma::mat>();
-            mlpack::Load<double>(string(p), *dataset, false, transpose);
+            mlpack::MatrixOptions opts;
+            opts.Fatal() = false;
+            opts.NoTranspose() = !transpose;
+            mlpack::Load(string(p), *dataset, opts, false);
             m_dataset = std::move(dataset);
         }
         catch (...) {

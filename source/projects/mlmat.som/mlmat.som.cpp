@@ -129,12 +129,19 @@ public:
        if(!args.empty()) {
            f.push_back(args[0]);
        }
-       
+
        path p {f, path::filetype::any};
 
        if(p) {
+           // THE FORMAT GATE (mlmat_model_format.hpp): refuse a
+           // stamp-less file before mlpack::Load ever runs
+           if (!mlmat::model_file_is_current(std::string(p)))
+               throw std::runtime_error(
+                   mlmat::model_file_stale_message(std::string(p)));
            try {
-               mlpack::Load(string(p), "som", m_model, true);
+               mlpack::PlainDataOptions opts;
+               opts.Fatal() = true;
+               mlpack::Load(std::string(p), m_model, opts);
            } catch (const std::runtime_error& s) {
                std::throw_with_nested(std::runtime_error("Error reading model file from disk."));
            }

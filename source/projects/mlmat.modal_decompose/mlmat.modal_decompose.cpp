@@ -355,8 +355,9 @@ public:
                 return {};
             }
             if (args[0].a_type == c74::max::A_SYM
-                && (atom(args[0]) != "clear"
-                    && atom(args[0]) != "dictionary")) {
+                && (static_cast<symbol>(args[0]) != symbol("clear")
+                    && static_cast<symbol>(args[0])
+                        != symbol("dictionary"))) {
                 const auto nm = static_cast<symbol>(args[0]);
                 auto inst = max::dictobj_findregistered_retain(nm);
                 if (!inst) {

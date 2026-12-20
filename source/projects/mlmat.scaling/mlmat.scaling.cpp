@@ -9,6 +9,21 @@
 #include "mlmat.hpp"
 #include <mlpack/methods/preprocess/scaling_model.hpp>
 
+// the STAMPED WRAPPER (mlmat_model_format.hpp): every model file this
+// object writes carries the format token, and the load pre-scans for
+// it before mlpack::Load ever runs -- the bare ScalingModel has no
+// field we control, so it rides inside this shell
+struct mlmat_scaling_model {
+    std::unique_ptr<mlpack::ScalingModel> model;
+    std::string format = mlmat::model_format_stamp;
+    template<typename Archive>
+    void serialize(Archive& ar, const uint32_t /* version */)
+    {
+        ar(CEREAL_NVP(format));
+        ar(CEREAL_NVP(model));
+    }
+};
+
 
 using namespace c74;
 using namespace c74::min;
@@ -102,7 +117,17 @@ public:
                 max::path_nameconform(fullpath, native_path, max::PATH_STYLE_NATIVE, max::PATH_TYPE_PATH);
                // std::cout << native_path << std::endl;
                 try {
-                    mlpack::Save(string(fullpath), "scaling_model", *m_model, true);
+                    // the modern DataOptions API (the deprecated
+                    // name-keyed overload leaves in mlpack 5); the
+                    // model rides in the stamped wrapper, lent for the
+                    // save and taken back after (Save takes a const
+                    // reference and never steals it)
+                    mlmat_scaling_model wrap;
+                    wrap.model = std::move(m_model);
+                    mlpack::PlainDataOptions opts;
+                    opts.Fatal() = true;
+                    mlpack::Save(string(fullpath), wrap, opts);
+                    m_model = std::move(wrap.model);
                 } catch (const std::runtime_error& s) {
                     (cerr  <<  "error writing model file."  << endl);
                 }
@@ -114,7 +139,12 @@ public:
                     path_nameconform(fullpath, native_path, max::PATH_STYLE_NATIVE, max::PATH_TYPE_PATH);
                     //std::cout << native_path << std::endl;
                     try {
-                        mlpack::Save(string(fullpath), "scaling_model", *m_model, true);
+                        mlmat_scaling_model wrap;
+                        wrap.model = std::move(m_model);
+                        mlpack::PlainDataOptions opts;
+                        opts.Fatal() = true;
+                        mlpack::Save(string(fullpath), wrap, opts);
+                        m_model = std::move(wrap.model);
                     } catch (const std::runtime_error& s) {
                         (cerr << "error writing model file." << endl);
                     }
@@ -148,9 +178,16 @@ public:
         path p {f, path::filetype::any};
     
         try {
-            auto tmp = std::make_unique<ScalingModel>();
-            mlpack::Load(string(p), "scaling_model", *tmp, true);
-            m_model = std::move(tmp);
+            // THE FORMAT GATE (mlmat_model_format.hpp): refuse a
+            // stamp-less file before any model object is constructed
+            if (!mlmat::model_file_is_current(std::string(p)))
+                throw std::runtime_error(
+                    mlmat::model_file_stale_message(std::string(p)));
+            auto tmp = std::make_unique<mlmat_scaling_model>();
+            mlpack::PlainDataOptions opts;
+            opts.Fatal() = true;
+            mlpack::Load(string(p), *tmp, opts);
+            m_model = std::move(tmp->model);
             m_model_trained = true;
         } catch (const std::runtime_error& s) {
             // tmp is freed by the unique_ptr, and any previously loaded
@@ -335,7 +372,7 @@ MIN_EXTERNAL(mlmat_scaling);
 void max_jit_mlmat_mproc(max_jit_wrapper *x, void *mop)
 {
     t_jit_err err =JIT_ERR_NONE;
-    void *o,*p, *j;
+    void *o,*p;
     t_atom a;
     long outputmode = max_jit_mop_getoutputmode(x);
 
@@ -343,7 +380,6 @@ void max_jit_mlmat_mproc(max_jit_wrapper *x, void *mop)
 
         // send in link list that includes only output 1
         t_linklist * op =  static_cast<t_linklist*>(object_method(mop,_jit_sym_getoutputlist));
-        j = max_jit_obex_jitob_get(x);
 
         t_linklist *outputlist = linklist_new();
         linklist_append(outputlist, linklist_getindex(op, 0));

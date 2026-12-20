@@ -21,6 +21,13 @@ add_executable(mlmat_conversions_test
 target_include_directories(mlmat_conversions_test
     BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
+# the FROZEN reference (matrix_conversions_reference.hpp) predates
+# 64-bit-safety lint and its warnings are silenced per-target rather
+# than edited -- the contract is bit-for-bit parity, and touching
+# frozen code for lint would violate it
+target_compile_options(mlmat_conversions_test PRIVATE
+    -Wno-shorten-64-to-32)
+
 # armadillo headers + BLAS/LAPACK linkage (Accelerate on macOS)
 target_link_libraries(mlmat_conversions_test PRIVATE mlmat::deps)
 

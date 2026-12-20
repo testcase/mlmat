@@ -540,7 +540,7 @@ void mlmat_spectral_peaks_assist(void* x, void* b, long io, long index, char* s)
         case 2:
             switch (index) {
                 case 0:
-                    snprintf(s, 64, "(matrix) amplitudes (plane 0), frequencies in Hz (plane 1), phases in radians (plane 2)");
+                    snprintf(s, 64, "amplitudes, frequencies in Hz, phases");
                     break;
                 default:
                     snprintf(s, 64, "dumpout");

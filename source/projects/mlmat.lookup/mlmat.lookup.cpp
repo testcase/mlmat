@@ -94,7 +94,7 @@ public:
             in_matrix_long  = convert_to_long(static_cast<t_object*>(in_matrix), in_query_info);
         }
 
-        query = jit_to_arma_limit(mode, static_cast<t_object*>(in_matrix_long ? in_matrix_long : in_matrix), query, in_data_info.dim[0], in_data_info.dim[1]);
+        query = jit_to_arma_limit(mode, static_cast<t_object*>(in_matrix_long ? in_matrix_long : in_matrix), query, static_cast<c74::max::t_int32>(in_data_info.dim[0]), static_cast<c74::max::t_int32>(in_data_info.dim[1]));
 
         // safeguard: the limit clamps against the *current* data matrix dims,
         // while m_data is the stored snapshot; this guards against the data

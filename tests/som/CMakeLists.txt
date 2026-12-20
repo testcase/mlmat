@@ -17,6 +17,13 @@ add_executable(mlmat_som_test
 
 target_link_libraries(mlmat_som_test PRIVATE mlmat::deps)
 
+# the FROZEN reference (som_reference.hpp) predates 64-bit-safety
+# lint and its warnings are silenced per-target rather than edited --
+# the contract is bit-for-bit parity, and touching frozen code for
+# lint would violate it
+target_compile_options(mlmat_som_test PRIVATE
+    -Wno-shorten-64-to-32)
+
 set_property(TARGET mlmat_som_test PROPERTY CXX_STANDARD 17)
 set_property(TARGET mlmat_som_test PROPERTY CXX_STANDARD_REQUIRED ON)
 
