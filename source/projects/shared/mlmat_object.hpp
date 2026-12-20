@@ -392,6 +392,15 @@ public:
                 // refusal killed Max through exactly this hole)
                 try {
                     load_model_file(args);
+                    // mirror the read handler's post-load sync: a
+                    // loaded model IS the reference -- the
+                    // resubmission flag must clear or every query
+                    // refuses with "mode has changed must
+                    // resubmit reference set" (the file route's
+                    // old hole: the flag defaulted true and
+                    // nothing on this path ever cleared it)
+                    autoscale = m_model.autoscale;
+                    m_mode_changed = false;
                 } catch (const std::exception& s) {
                     cerr << s.what() << "\n";
                 }
@@ -619,6 +628,15 @@ public:
                 // refusal killed Max through exactly this hole)
                 try {
                     load_model_file(args);
+                    // mirror the read handler's post-load sync: a
+                    // loaded model IS the reference -- the
+                    // resubmission flag must clear or every query
+                    // refuses with "mode has changed must
+                    // resubmit reference set" (the file route's
+                    // old hole: the flag defaulted true and
+                    // nothing on this path ever cleared it)
+                    autoscale = m_model.autoscale;
+                    m_mode_changed = false;
                 } catch (const std::exception& s) {
                     cerr << s.what() << "\n";
                 }
