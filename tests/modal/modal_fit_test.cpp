@@ -1243,6 +1243,102 @@ static void match_tests()
 }
 
 
+// =========================================================================
+// THE DISPERSION REGRESSION (the cello-at-F2 round): the structure
+// emission must speak the ANALYTIC family ladder, never the
+// discrete builders' finite-difference dispersion. the default
+// 32-node string grid compresses mode 16 by ~10 percent and mode
+// 30 by ~31 percent (sin(n pi/66) / (n pi/66)) -- the first
+// emission reported those eigenvalues, so every structure-matched
+// model the fit ever emitted (and every "partial series" printed
+// from one) carried a fabricated negative inharmonicity while
+// the fit's own search, claims and getfit grades spoke the exact
+// ladder. each family: solve_structure_ladder's emitted
+// frequencies must equal evaluate_f1 x family_ladder at the same
+// params EXACTLY; the string's modes must sit at or above the
+// harmonic grid (stiffness stretches, never compresses); the
+// sigmas must be the damping model at the emitted frequencies.
+
+static void emission_tests()
+{
+    using namespace mlmat::modal;
+    const double zeta = 0.01, alpha = 0.002, beta = 0.001;
+    const size_t grid_a = 12, grid_b = 8;   // the object's nx/ny defaults
+
+    struct case_t { match_family fam; const char* name; size_t count; };
+    const case_t cases[] = {
+        { match_family::string,       "string",       16 },
+        { match_family::string,       "string-30",    30 },
+        { match_family::rod,          "rod",          16 },
+        { match_family::tube_open,    "tube_open",    16 },
+        { match_family::tube_stopped, "tube_stopped", 16 },
+        { match_family::bar,          "bar",          16 },
+        { match_family::beam,         "beam",         16 },
+        { match_family::membrane,     "membrane",     16 },
+        { match_family::plate,        "plate",        16 },
+        { match_family::circular,     "circular",     16 },
+    };
+
+    for (const case_t& c : cases) {
+        structure_params_t p;   // the canonical defaults
+        std::vector<double> sf, ss, sm;
+        arma::mat shapes;
+        size_t gx = 0, gy = 0;
+        std::string err;
+        const bool ok = solve_structure_ladder(c.fam, p, zeta, alpha, beta,
+            c.count, grid_a, grid_b, sf, ss, sm, shapes, gx, gy, err);
+        check(ok, "emission: solve ok");
+        check(err.empty(), "emission: no warning");
+        check(sf.size() > 0 && sm.size() == sf.size() && ss.size() == sf.size(),
+              "emission: arrays sized");
+        check(shapes.n_rows > 0, "emission: shapes present");
+
+        // the exact contract: evaluate_f1 x family_ladder
+        const double f1 = evaluate_f1(c.fam, p);
+        double aspect = 1.0;
+        if (c.fam == match_family::membrane || c.fam == match_family::plate) {
+            const double w = std::max(p.width, p.height);
+            const double h = std::min(p.width, p.height);
+            aspect = w > 0.0 ? h / w : 1.0;
+        }
+        double air = p.air;
+        if (c.fam == match_family::string)
+            air = string_stiff_b(p.youngs, p.string_area, p.tension, p.length);
+        const auto ratios = family_ladder(c.fam, sf.size(), aspect, air);
+        check(ratios.size() == sf.size(), "emission: ladder covers every mode");
+        for (size_t i = 0; i < sf.size() && i < ratios.size(); ++i) {
+            check_close(sf[i], f1 * ratios[i], 1.0e-9,
+                        "emission: the analytic ladder, not the grid");
+            check_close(ss[i], damping_sigma(sf[i], zeta, alpha, beta),
+                        1.0e-12, "emission: sigma at the emitted frequency");
+        }
+
+        if (c.fam == match_family::string) {
+            // THE ANTI-WARP PIN: the ladder is mode-1-normalized
+            // with stretch-only inharmonicity -- mode n sits at or
+            // above n x f1. the old discrete emission sat at
+            // sin(n pi/66)/sin(pi/66): mode 16 read ~10 percent
+            // LOW, mode 30 read ~31 percent low. this is the
+            // check that failure would have caught years of fit
+            // rounds ago.
+            for (size_t i = 0; i < sf.size(); ++i) {
+                const double n = static_cast<double>(i + 1);
+                check(sf[i] >= n * f1 * (1.0 - 1.0e-9),
+                      "emission: string stretch-only (no dispersion)");
+            }
+        }
+    }
+
+    // an absolute anchor: the canonical steel-wire string's f1
+    // (T 80 N, mu 7850 x 5e-8 kg/m, L 0.6 m, B ~ 1.36e-5)
+    {
+        structure_params_t p;
+        check_close(evaluate_f1(match_family::string, p), 376.2, 1.0e-3,
+                    "emission: the canonical string f1 anchor");
+    }
+}
+
+
 int main()
 {
     const double sr = 48000.0;
@@ -1440,6 +1536,7 @@ int main()
     }
 
     match_tests();
+    emission_tests();
 
     if (g_failures == 0) {
         std::printf("modal_fit: all checks passed\n");

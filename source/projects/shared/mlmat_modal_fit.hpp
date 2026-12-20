@@ -33,7 +33,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
+
+// the physics builders (build_*/solve_modal/the shape resamples).
+// the structure EMISSION lives in this header now
+// (solve_structure_ladder below) so the regression tests grade
+// the EMITTED MODEL headlessly -- the dispersion bug lived
+// precisely in the object-only layer, invisible to the suite.
+// the ladder is the model; the builders supply the shapes and
+// masses only.
+#include "mlmat_modal_physics.hpp"
 
 namespace mlmat {
 namespace modal {
@@ -1184,6 +1194,261 @@ inline void backsolve_from_f1(match_family fam, structure_params_t& p, double f1
             break;
         }
     }
+}
+
+/// the damping model's sigma at one frequency (solve_modal's
+/// convention: zeta(f) = zeta + alpha (1000/f) + beta (f/1000),
+/// clamped below critical, sigma = zeta * omega). the ladder
+/// emission recomputes the sigmas at the ANALYTIC frequencies
+/// so the model's damping rides the frequencies the fit
+/// actually solved -- never the grid's compressed ones.
+inline double damping_sigma(double f, double damping_zeta,
+                            double damping_alpha, double damping_beta)
+{
+    const double omega = 2.0 * 3.14159265358979323846 * f;
+    double zeta = damping_zeta;
+    if (damping_alpha != 0.)
+        zeta += damping_alpha * (1000. / f);
+    if (damping_beta != 0.)
+        zeta += damping_beta * (f / 1000.);
+    if (zeta > 0.999)
+        zeta = 0.999;   // over/critically damped: clamp (solve_modal's guard)
+    return zeta * omega;
+}
+
+/// THE STRUCTURE EMISSION (the shared solve): family + back-solved
+/// parameters + damping + mode count -> the solved (f, sigma,
+/// mass) arrays and the mode shapes. used by the object's match
+/// path AND its immediate dict emission (the model comes from the
+/// dict alone, pure physics, no recording involved). the shapes
+/// out-param carries EITHER a 1D position scan (128 rows,
+/// grid_x == 0 -- the line families) OR the full 2D shape grid
+/// (grid_x x grid_y rows, the decompose's output contract: raw
+/// node grid for membrane and plate, the rectangular resample
+/// for circular -- flat index x*grid_y + y) so the 2D models
+/// land in mlmat.modal~ SPATIALLY: pickups, exciters and the
+/// touch address (x, y) points on the real surface.
+///
+/// THE LADDER IS THE MODEL (the dispersion fix, the cello-at-F2
+/// round): the fit's search, its claims and getfit's
+/// predicted_f all grade against the ANALYTIC family ladder, but
+/// the first emission reported the discrete builders'
+/// eigenfrequencies -- and the finite-difference dispersion
+/// compresses them by sin(n pi / 2S) / (n pi / 2S), S the
+/// builder's segment count (the default string grid: S = 33 --
+/// 1 percent low at mode 5, 10 percent at mode 16, 31 percent at
+/// mode 30; the user's cello fit printed the sin(n pi/66) ladder
+/// to a tenth of a percent while the peaks showed true harmonic
+/// partials at 87.3 x n). every structure-matched model the fit
+/// emitted carried the compression, and every downstream
+/// "partial series" inherited the warp -- negative inharmonicity
+/// that no physical string can have. the emission now speaks the
+/// model the fit solved: evaluate_f1 x family_ladder at the same
+/// back-solved params, with the sigmas recomputed at the true
+/// frequencies. the builders supply the SHAPES and the MASSES
+/// only -- their discretization error is second-order and they
+/// have no analytic form for every family.
+///
+/// err carries diagnostics: solve failures return false with
+/// err set; a SUCCESS with err non-empty is a warning (the
+/// capped 2d lattices cannot supply every mode at very high
+/// counts -- the analytic prefix is emitted and the solver's
+/// discrete tail kept; the object prints it).
+inline bool solve_structure_ladder(match_family fam,
+                                    const structure_params_t& p,
+                                    double damping_zeta, double damping_alpha,
+                                    double damping_beta, size_t count,
+                                    size_t grid_a, size_t grid_b,
+                                    std::vector<double>& sf, std::vector<double>& ss,
+                                    std::vector<double>& sm, arma::mat& shapes_scan,
+                                    size_t& grid_x, size_t& grid_y,
+                                    std::string& err)
+{
+    grid_x = 0;
+    grid_y = 0;
+    arma::mat K, M;
+    modal_solution_t solution;
+    std::string solve_err;
+    switch (fam) {
+        case match_family::bar:
+        case match_family::beam: {
+            beam_params_t bp;
+            bp.elements = static_cast<size_t>(p.elements);
+            bp.length = p.length;
+            bp.youngs = p.youngs;
+            bp.density = p.density;
+            bp.area = p.area;
+            bp.inertia = p.inertia;
+            bp.free_free = fam == match_family::bar;
+            build_beam(bp, K, M);
+            solve_err = solve_modal(K, M, count,
+                damping_zeta, damping_alpha, damping_beta, solution, 2);
+            if (solve_err.empty())
+                shapes_scan = resample_beam_shapes(solution.shapes, 128);
+            break;
+        }
+        case match_family::string: {
+            string_params_t sp;
+            sp.nodes = static_cast<size_t>(p.elements);
+            sp.length = p.length;
+            sp.tension = p.tension;
+            sp.density = p.density;
+            sp.area = p.string_area;
+            // the stiffness is live (the stiff-string round):
+            // youngs 0 = the ideal string, and the fit's
+            // back-solve carries the wire's DERIVED inertia
+            // (I = A^2 / 4 pi -- 0 with youngs for the ideal
+            // annotation)
+            sp.youngs = p.youngs;
+            sp.inertia = p.inertia;
+            build_string(sp, K, M);
+            solve_err = solve_modal(K, M, count,
+                damping_zeta, damping_alpha, damping_beta, solution);
+            if (solve_err.empty())
+                shapes_scan = resample_node_shapes(solution.shapes, 128);
+            break;
+        }
+        case match_family::rod: {
+            rod_params_t rp;
+            rp.springs = static_cast<size_t>(p.elements);
+            rp.length = p.length;
+            rp.youngs = p.youngs;
+            rp.density = p.density;
+            rp.area = p.area;
+            build_rod(rp, K, M);
+            solve_err = solve_modal(K, M, count,
+                damping_zeta, damping_alpha, damping_beta, solution);
+            if (solve_err.empty())
+                shapes_scan = resample_node_shapes(solution.shapes, 128);
+            break;
+        }
+        case match_family::tube_open:
+        case match_family::tube_stopped: {
+            tube_params_t tp;
+            tp.nodes = static_cast<size_t>(p.elements);
+            tp.length = p.tube_length;
+            tp.radius = p.radius;
+            tp.temperature = p.temperature;
+            tp.sealed = fam == match_family::tube_stopped;
+            build_tube(tp, K, M);
+            solve_err = solve_modal(K, M, count,
+                damping_zeta, damping_alpha, damping_beta, solution);
+            if (solve_err.empty())
+                shapes_scan = resample_node_shapes(solution.shapes, 128);
+            break;
+        }
+        case match_family::membrane: {
+            membrane_params_t mp;
+            mp.nx = grid_a;
+            mp.ny = grid_b;
+            mp.width = std::max(p.width, p.height);
+            mp.height = std::min(p.width, p.height);
+            mp.tension = p.tension;
+            mp.density = p.density;
+            build_membrane(mp, K, M);
+            solve_err = solve_modal(K, M, count,
+                damping_zeta, damping_alpha, damping_beta, solution);
+            if (solve_err.empty()) {
+                // the RAW node grid (row-major x*ny + y, the
+                // assembly's own convention -- the decompose
+                // publishes exactly this)
+                shapes_scan = solution.shapes;
+                grid_x = mp.nx;
+                grid_y = mp.ny;
+            }
+            break;
+        }
+        case match_family::plate: {
+            plate_params_t pp;
+            pp.nx = grid_a;
+            pp.ny = grid_b;
+            pp.width = std::max(p.width, p.height);
+            pp.height = std::min(p.width, p.height);
+            pp.thickness = p.thickness;
+            pp.youngs = p.youngs;
+            pp.density = p.density;
+            pp.poisson = p.poisson;
+            build_plate(pp, K, M);
+            solve_err = solve_modal(K, M, count,
+                damping_zeta, damping_alpha, damping_beta, solution);
+            if (solve_err.empty()) {
+                shapes_scan = solution.shapes;   // the raw node grid
+                grid_x = pp.nx;
+                grid_y = pp.ny;
+            }
+            break;
+        }
+        case match_family::circular: {
+            circular_params_t cp;
+            cp.rings = grid_a;
+            cp.sectors = grid_b;
+            cp.radius = p.radius;
+            cp.tension = p.tension;
+            cp.density = p.density;
+            build_circular(cp, K, M);
+            solve_err = solve_modal(K, M, count,
+                damping_zeta, damping_alpha, damping_beta, solution);
+            if (solve_err.empty())
+                // the rectangular resample over the bounding
+                // square (the decompose's convention -- grid
+                // x = grid y; flat index x*128 + y)
+                shapes_scan = resample_circular_shapes(
+                    solution.shapes, cp.rings, cp.sectors, 128, 128);
+            if (solve_err.empty()) {
+                grid_x = 128;
+                grid_y = 128;
+            }
+            break;
+        }
+    }
+    err.clear();
+    if (!solve_err.empty()) {
+        err = solve_err;
+        return false;
+    }
+    sf = solution.freqs;
+    ss = solution.sigmas;
+    sm = solution.masses;
+    if (sf.empty())
+        return false;
+
+    // THE LADDER OVERRIDE: the analytic frequencies at the same
+    // back-solved params. the string's swept inharmonicity is
+    // recovered from the params themselves (the same
+    // string_stiff_b evaluate_f1 uses, so the ladder, the f1 and
+    // the back-solve can never disagree); the 2d families' aspect
+    // is the build's own orientation (width the longer side).
+    const double f1 = evaluate_f1(fam, p);
+    double ladder_aspect = 1.0;
+    if (fam == match_family::membrane || fam == match_family::plate) {
+        const double lw = std::max(p.width, p.height);
+        const double lh = std::min(p.width, p.height);
+        ladder_aspect = (lw > 0.0) ? lh / lw : 1.0;
+    }
+    double ladder_air = p.air;
+    if (fam == match_family::string)
+        ladder_air = string_stiff_b(p.youngs, p.string_area,
+                                    p.tension, p.length);
+    if (f1 <= 0.0) {
+        err = std::string("evaluate_f1 returned ") + std::to_string(f1)
+            + " for " + family_name(fam)
+            + " -- the solver's discrete frequencies stand.";
+        return sf.size() > 0;
+    }
+    const std::vector<double> ladder = family_ladder(
+        fam, sf.size(), ladder_aspect, ladder_air);
+    const size_t n_override = std::min(ladder.size(), sf.size());
+    for (size_t i = 0; i < n_override; ++i) {
+        const double f = f1 * ladder[i];
+        sf[i] = f;
+        ss[i] = damping_sigma(f, damping_zeta, damping_alpha, damping_beta);
+    }
+    if (ladder.size() < sf.size())
+        err = std::string("the ") + family_name(fam) + " ladder supplies only "
+            + std::to_string(ladder.size()) + " analytic modes of "
+            + std::to_string(sf.size()) + " solved -- the analytic prefix is "
+              "emitted and the solver's discrete tail stands.";
+    return sf.size() > 0;
 }
 
 /// the match result: everything the object needs to solve, emit

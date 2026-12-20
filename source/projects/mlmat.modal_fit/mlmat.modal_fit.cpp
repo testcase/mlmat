@@ -255,23 +255,17 @@ public:
     // canonical -- the engine's own *_pinned flags); the tube's
     // sealed key selects the stopped variant in a model
     // dictionary
-    // the shared solve: family + parameters + damping + mode
-    // count -> the solved (f, sigma, mass) arrays and the mode
-    // shapes. used by matrix_calc's match path AND by
-    // emit_model_now (the immediate dict emission -- the model
-    // comes from the dict alone, pure physics, no recording
-    // involved). the shapes out-param carries EITHER a 1D
-    // position scan (128 rows, grid_x == 0 -- the line families)
-    // OR the full 2D shape grid (grid_x x grid_y rows, the
-    // decompose's output contract: raw node grid for membrane
-    // and plate, the rectangular resample for circular -- flat
-    // index x*grid_y + y) so the 2D models land in mlmat.modal~
-    // SPATIALLY: pickups, exciters and the touch address (x, y)
-    // points on the real surface. the first cut collapsed every
-    // family to the 1D scan (membrane/plate got a serpentine
-    // walk through the flattened grid; circular's 16384-row
-    // resample failed the n_rows == 128 check and silently fell
-    // back to constant 1.0 shapes -- positions did nothing)
+    // the shared solve: the emission lives in the estimation
+    // core now (mlmat_modal_fit.hpp's solve_structure_ladder)
+    // so the regression tests grade the EMITTED MODEL headlessly
+    // -- the dispersion bug lived precisely in this object-only
+    // layer, invisible to the suite. this wrapper adds the Max
+    // surface only: the 2d grid attributes (nx, ny) and the
+    // console. THE LADDER IS THE MODEL: the shared solve emits
+    // evaluate_f1 x family_ladder at the back-solved params
+    // (what the search, the claims and getfit's predicted_f all
+    // grade against); the discrete builders supply the shapes
+    // and the masses only.
     bool solve_structure(mlmat::modal::match_family fam,
                          const mlmat::modal::structure_params_t& p,
                          double zeta, double alpha, double beta,
@@ -280,154 +274,15 @@ public:
                          std::vector<double>& sm, arma::mat& shapes_scan,
                          size_t& grid_x, size_t& grid_y)
     {
-        grid_x = 0;
-        grid_y = 0;
-        arma::mat K, M;
-        mlmat::modal::modal_solution_t solution;
-        std::string solve_err;
-        switch (fam) {
-            case mlmat::modal::match_family::bar:
-            case mlmat::modal::match_family::beam: {
-                mlmat::modal::beam_params_t bp;
-                bp.elements = static_cast<size_t>(p.elements);
-                bp.length = p.length;
-                bp.youngs = p.youngs;
-                bp.density = p.density;
-                bp.area = p.area;
-                bp.inertia = p.inertia;
-                bp.free_free = fam == mlmat::modal::match_family::bar;
-                mlmat::modal::build_beam(bp, K, M);
-                solve_err = mlmat::modal::solve_modal(K, M, count,
-                    zeta, alpha, beta, solution, 2);
-                if (solve_err.empty())
-                    shapes_scan = mlmat::modal::resample_beam_shapes(
-                        solution.shapes, 128);
-                break;
-            }
-            case mlmat::modal::match_family::string: {
-                mlmat::modal::string_params_t sp;
-                sp.nodes = static_cast<size_t>(p.elements);
-                sp.length = p.length;
-                sp.tension = p.tension;
-                sp.density = p.density;
-                sp.area = p.string_area;
-                // the stiffness is live (the stiff-string round):
-                // youngs 0 = the ideal string, and the fit's
-                // back-solve carries the wire's DERIVED inertia
-                // (I = A^2 / 4 pi -- 0 with youngs for the ideal
-                // annotation)
-                sp.youngs = p.youngs;
-                sp.inertia = p.inertia;
-                mlmat::modal::build_string(sp, K, M);
-                solve_err = mlmat::modal::solve_modal(K, M, count,
-                    zeta, alpha, beta, solution);
-                if (solve_err.empty())
-                    shapes_scan = mlmat::modal::resample_node_shapes(
-                        solution.shapes, 128);
-                break;
-            }
-            case mlmat::modal::match_family::rod: {
-                mlmat::modal::rod_params_t rp;
-                rp.springs = static_cast<size_t>(p.elements);
-                rp.length = p.length;
-                rp.youngs = p.youngs;
-                rp.density = p.density;
-                rp.area = p.area;
-                mlmat::modal::build_rod(rp, K, M);
-                solve_err = mlmat::modal::solve_modal(K, M, count,
-                    zeta, alpha, beta, solution);
-                if (solve_err.empty())
-                    shapes_scan = mlmat::modal::resample_node_shapes(
-                        solution.shapes, 128);
-                break;
-            }
-            case mlmat::modal::match_family::tube_open:
-            case mlmat::modal::match_family::tube_stopped: {
-                mlmat::modal::tube_params_t tp;
-                tp.nodes = static_cast<size_t>(p.elements);
-                tp.length = p.tube_length;
-                tp.radius = p.radius;
-                tp.temperature = p.temperature;
-                tp.sealed = fam == mlmat::modal::match_family::tube_stopped;
-                mlmat::modal::build_tube(tp, K, M);
-                solve_err = mlmat::modal::solve_modal(K, M, count,
-                    zeta, alpha, beta, solution);
-                if (solve_err.empty())
-                    shapes_scan = mlmat::modal::resample_node_shapes(
-                        solution.shapes, 128);
-                break;
-            }
-            case mlmat::modal::match_family::membrane: {
-                mlmat::modal::membrane_params_t mp;
-                mp.nx = static_cast<size_t>(nx);
-                mp.ny = static_cast<size_t>(ny);
-                mp.width = std::max(p.width, p.height);
-                mp.height = std::min(p.width, p.height);
-                mp.tension = p.tension;
-                mp.density = p.density;
-                mlmat::modal::build_membrane(mp, K, M);
-                solve_err = mlmat::modal::solve_modal(K, M, count,
-                    zeta, alpha, beta, solution);
-                if (solve_err.empty()) {
-                    // the RAW node grid (row-major x*ny + y, the
-                    // assembly's own convention -- the decompose
-                    // publishes exactly this)
-                    shapes_scan = solution.shapes;
-                    grid_x = mp.nx;
-                    grid_y = mp.ny;
-                }
-                break;
-            }
-            case mlmat::modal::match_family::plate: {
-                mlmat::modal::plate_params_t pp;
-                pp.nx = static_cast<size_t>(nx);
-                pp.ny = static_cast<size_t>(ny);
-                pp.width = std::max(p.width, p.height);
-                pp.height = std::min(p.width, p.height);
-                pp.thickness = p.thickness;
-                pp.youngs = p.youngs;
-                pp.density = p.density;
-                pp.poisson = p.poisson;
-                mlmat::modal::build_plate(pp, K, M);
-                solve_err = mlmat::modal::solve_modal(K, M, count,
-                    zeta, alpha, beta, solution);
-                if (solve_err.empty()) {
-                    shapes_scan = solution.shapes;   // the raw node grid
-                    grid_x = pp.nx;
-                    grid_y = pp.ny;
-                }
-                break;
-            }
-            case mlmat::modal::match_family::circular: {
-                mlmat::modal::circular_params_t cp;
-                cp.rings = static_cast<size_t>(nx);
-                cp.sectors = static_cast<size_t>(ny);
-                cp.radius = p.radius;
-                cp.tension = p.tension;
-                cp.density = p.density;
-                mlmat::modal::build_circular(cp, K, M);
-                solve_err = mlmat::modal::solve_modal(K, M, count,
-                    zeta, alpha, beta, solution);
-                if (solve_err.empty())
-                    // the rectangular resample over the bounding
-                    // square (the decompose's convention -- grid
-                    // x = grid y; flat index x*128 + y)
-                    shapes_scan = mlmat::modal::resample_circular_shapes(
-                        solution.shapes, cp.rings, cp.sectors, 128, 128);
-                if (solve_err.empty()) {
-                    grid_x = 128;
-                    grid_y = 128;
-                }
-                break;
-            }
-        }
-        if (!solve_err.empty()) {
-            cerr << "mlmat.modal_fit: solve failed: " << solve_err << endl;
+        std::string err;
+        if (!mlmat::modal::solve_structure_ladder(fam, p, zeta, alpha, beta,
+                count, static_cast<size_t>(nx), static_cast<size_t>(ny),
+                sf, ss, sm, shapes_scan, grid_x, grid_y, err)) {
+            cerr << "mlmat.modal_fit: solve failed: " << err << endl;
             return false;
         }
-        sf = solution.freqs;
-        ss = solution.sigmas;
-        sm = solution.masses;
+        if (!err.empty())
+            cerr << "mlmat.modal_fit: " << err << endl;
         return sf.size() > 0;
     }
 
@@ -1852,11 +1707,10 @@ public:
                         // emitted index shifts by span_lo
                         const size_t ne = (ns > span_lo) ? ns - span_lo : 0;
                         // claims recomputed against the SOLVED
-                        // spectrum (the discrete chain sits slightly
-                        // under the continuum ladder at the upper
-                        // modes -- the solved values are what the
-                        // model actually emits, so they are the
-                        // honest predicted columns)
+                        // spectrum (the emitted values ARE the
+                        // analytic ladder now -- the dispersion
+                        // fix -- so they agree with getfit's
+                        // predicted_f by construction)
                         struct hyb_t { size_t row; double f, s; };
                         std::vector<hyb_t> hyb;
                         for (size_t i = 0; i < rows.size(); ++i) {
