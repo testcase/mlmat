@@ -1,6 +1,7 @@
 {
-    "mlmat.knn": {
+    "model": {
         "cereal_class_version": 0,
+        "format": "mlmat-2",
         "model": {
             "ptr_wrapper": {
                 "valid": 1,
@@ -19,8 +20,8 @@
                     "typedSearch": {
                         "cereal_class_version": 0,
                         "ns": {
-                            "cereal_class_version": 0,
-                            "searchMode": 2,
+                            "cereal_class_version": 1,
+                            "searchStrategy": 2,
                             "treeNeedsReset": false,
                             "value0": {
                                 "cereal_class_version": 0,
@@ -86,7 +87,7 @@
                                                     }
                                                 },
                                                 "minWidth": 0.0,
-                                                "metric": {
+                                                "distance": {
                                                     "cereal_class_version": 0
                                                 }
                                             },
@@ -162,7 +163,7 @@
                                                                     }
                                                                 },
                                                                 "minWidth": 0.0,
-                                                                "metric": {}
+                                                                "distance": {}
                                                             },
                                                             "stat": {
                                                                 "firstBound": 1.7976931348623157e308,
@@ -235,7 +236,7 @@
                                                                                     }
                                                                                 },
                                                                                 "minWidth": 0.0,
-                                                                                "metric": {}
+                                                                                "distance": {}
                                                                             },
                                                                             "stat": {
                                                                                 "firstBound": 1.7976931348623157e308,
@@ -308,7 +309,7 @@
                                                                                                     }
                                                                                                 },
                                                                                                 "minWidth": 0.0,
-                                                                                                "metric": {}
+                                                                                                "distance": {}
                                                                                             },
                                                                                             "stat": {
                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -381,7 +382,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -458,7 +459,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -531,7 +532,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -608,7 +609,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -681,7 +682,7 @@
                                                                                                                                                     }
                                                                                                                                                 },
                                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                                "metric": {}
+                                                                                                                                                "distance": {}
                                                                                                                                             },
                                                                                                                                             "stat": {
                                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -758,7 +759,7 @@
                                                                                                                                                     }
                                                                                                                                                 },
                                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                                "metric": {}
+                                                                                                                                                "distance": {}
                                                                                                                                             },
                                                                                                                                             "stat": {
                                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -847,7 +848,7 @@
                                                                                                     }
                                                                                                 },
                                                                                                 "minWidth": 0.0,
-                                                                                                "metric": {}
+                                                                                                "distance": {}
                                                                                             },
                                                                                             "stat": {
                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -920,7 +921,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -997,7 +998,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1070,7 +1071,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1147,7 +1148,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1236,7 +1237,7 @@
                                                                                     }
                                                                                 },
                                                                                 "minWidth": 0.0,
-                                                                                "metric": {}
+                                                                                "distance": {}
                                                                             },
                                                                             "stat": {
                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1309,7 +1310,7 @@
                                                                                                     }
                                                                                                 },
                                                                                                 "minWidth": 0.0,
-                                                                                                "metric": {}
+                                                                                                "distance": {}
                                                                                             },
                                                                                             "stat": {
                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1382,7 +1383,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1455,7 +1456,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1532,7 +1533,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1605,7 +1606,7 @@
                                                                                                                                                     }
                                                                                                                                                 },
                                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                                "metric": {}
+                                                                                                                                                "distance": {}
                                                                                                                                             },
                                                                                                                                             "stat": {
                                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1682,7 +1683,7 @@
                                                                                                                                                     }
                                                                                                                                                 },
                                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                                "metric": {}
+                                                                                                                                                "distance": {}
                                                                                                                                             },
                                                                                                                                             "stat": {
                                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1767,7 +1768,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1848,7 +1849,7 @@
                                                                                                     }
                                                                                                 },
                                                                                                 "minWidth": 0.0,
-                                                                                                "metric": {}
+                                                                                                "distance": {}
                                                                                             },
                                                                                             "stat": {
                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1921,7 +1922,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -1994,7 +1995,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2071,7 +2072,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2152,7 +2153,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2241,7 +2242,7 @@
                                                                     }
                                                                 },
                                                                 "minWidth": 0.0,
-                                                                "metric": {}
+                                                                "distance": {}
                                                             },
                                                             "stat": {
                                                                 "firstBound": 1.7976931348623157e308,
@@ -2314,7 +2315,7 @@
                                                                                     }
                                                                                 },
                                                                                 "minWidth": 0.0,
-                                                                                "metric": {}
+                                                                                "distance": {}
                                                                             },
                                                                             "stat": {
                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2387,7 +2388,7 @@
                                                                                                     }
                                                                                                 },
                                                                                                 "minWidth": 0.0,
-                                                                                                "metric": {}
+                                                                                                "distance": {}
                                                                                             },
                                                                                             "stat": {
                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2460,7 +2461,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2537,7 +2538,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2610,7 +2611,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2687,7 +2688,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2772,7 +2773,7 @@
                                                                                                     }
                                                                                                 },
                                                                                                 "minWidth": 0.0,
-                                                                                                "metric": {}
+                                                                                                "distance": {}
                                                                                             },
                                                                                             "stat": {
                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2845,7 +2846,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2922,7 +2923,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -2995,7 +2996,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3072,7 +3073,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3161,7 +3162,7 @@
                                                                                     }
                                                                                 },
                                                                                 "minWidth": 0.0,
-                                                                                "metric": {}
+                                                                                "distance": {}
                                                                             },
                                                                             "stat": {
                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3234,7 +3235,7 @@
                                                                                                     }
                                                                                                 },
                                                                                                 "minWidth": 0.0,
-                                                                                                "metric": {}
+                                                                                                "distance": {}
                                                                                             },
                                                                                             "stat": {
                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3307,7 +3308,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3380,7 +3381,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3453,7 +3454,7 @@
                                                                                                                                                     }
                                                                                                                                                 },
                                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                                "metric": {}
+                                                                                                                                                "distance": {}
                                                                                                                                             },
                                                                                                                                             "stat": {
                                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3530,7 +3531,7 @@
                                                                                                                                                     }
                                                                                                                                                 },
                                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                                "metric": {}
+                                                                                                                                                "distance": {}
                                                                                                                                             },
                                                                                                                                             "stat": {
                                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3603,7 +3604,7 @@
                                                                                                                                                                     }
                                                                                                                                                                 },
                                                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                                                "metric": {}
+                                                                                                                                                                "distance": {}
                                                                                                                                                             },
                                                                                                                                                             "stat": {
                                                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3680,7 +3681,7 @@
                                                                                                                                                                     }
                                                                                                                                                                 },
                                                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                                                "metric": {}
+                                                                                                                                                                "distance": {}
                                                                                                                                                             },
                                                                                                                                                             "stat": {
                                                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3765,7 +3766,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3846,7 +3847,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -3927,7 +3928,7 @@
                                                                                                     }
                                                                                                 },
                                                                                                 "minWidth": 0.0,
-                                                                                                "metric": {}
+                                                                                                "distance": {}
                                                                                             },
                                                                                             "stat": {
                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -4000,7 +4001,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -4073,7 +4074,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -4150,7 +4151,7 @@
                                                                                                                                     }
                                                                                                                                 },
                                                                                                                                 "minWidth": 0.0,
-                                                                                                                                "metric": {}
+                                                                                                                                "distance": {}
                                                                                                                             },
                                                                                                                             "stat": {
                                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -4231,7 +4232,7 @@
                                                                                                                     }
                                                                                                                 },
                                                                                                                 "minWidth": 0.0,
-                                                                                                                "metric": {}
+                                                                                                                "distance": {}
                                                                                                             },
                                                                                                             "stat": {
                                                                                                                 "firstBound": 1.7976931348623157e308,
@@ -9485,11 +9486,6 @@
             }
         },
         "autoscale": false,
-        "scaler": {
-            "ptr_wrapper": {
-                "valid": 0
-            }
-        },
         "scaler": {
             "ptr_wrapper": {
                 "valid": 0
