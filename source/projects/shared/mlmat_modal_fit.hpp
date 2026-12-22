@@ -55,7 +55,11 @@ struct fit_config_t {
     double hop_samples = 512.0;     ///< the STFT hop (fftsize / overlap)
     double samplerate = 44100.0;
     long min_lifetime = 5;            ///< frames a partial must exist
-    double fit_floor_db = 60.0;      ///< fit region floor below the peak amplitude
+    double fit_floor_db = 40.0;      ///< fit region floor below the peak amplitude
+                                    ///<  (40, not deeper: post-mortem slot junk sits
+                                    ///<  far above a deep floor, enters the region,
+                                    ///<  and pushes true partials over the drift
+                                    ///<  gate -- the octave-misfit round)
     double max_freq_drift = 0.05;    ///< freq stdev/median gate over the fit region
     double merge_hz = 0.0;           ///< 0 = off; the louder of two this close merges
     long max_modes = 32;              ///< the model's mode count cap (loudest first)

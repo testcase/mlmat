@@ -163,9 +163,9 @@ public:
         },
         range {1, 10000}
     };
-    attribute<number> fit_floor_db { this, "fit_floor_db", 60,
+    attribute<number> fit_floor_db { this, "fit_floor_db", 40,
         description {
-            "The fit region's amplitude floor in dB below the track's peak: the regression stops where the ring-down meets the noise floor (the plateau would flatten the slope)."
+            "The fit region's amplitude floor in dB below the track's peak: the regression stops where the ring-down meets the noise floor (the plateau would flatten the slope). 40 by default: a deeper floor lets post-mortem slot junk into the region, and junk-colonized tracks then die at the drift gate -- at 60 a true fundamental was silently gate-rejected this way and the MDL search (correctly, per its no-invention rule) solved the octave ladder instead."
         },
         range {6.0, 200.0}
     };
