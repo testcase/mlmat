@@ -8,11 +8,17 @@
 /// initializes -- which Max 9 does lazily, and the wake-up call is
 /// jit_class_new, the first thing every jit object's setup makes.
 /// min's wrapper only registers a jit class for matrix_operator
-/// classes (c74_min_object_wrapper.h), so the older mlmat objects
-/// always wake the shim at bundle load -- but plain objects like
-/// mlmat.modal_decompose / mlmat.modal~ never do, and in a fresh
-/// Max session with no jit content the symbols read NULL and every
-/// jit_matrix creation fails (hit 2026-12).
+/// classes (c74_min_object_wrapper.h), so every jit-wrapped object
+/// in the package wakes the shim at bundle load -- a PLAIN min
+/// object that touches jit symbols never does. the one consumer
+/// is mlmat.modal~ (a plain audio object reading _jit_sym_* for
+/// its "jit_matrix <name>" intake): in a fresh Max session with
+/// no jit content the symbols read NULL and every matrix intake
+/// fails (hit 2026-12). the jit-wrapped objects (the decompose,
+/// the fit) need none of this -- their own jitclass_setup is the
+/// wake-up; the decompose keeps the jit_symbols_ready() backstop
+/// only as a no-cost guard on its symbol-touching path (modal_fit's
+/// former include of this header was vestigial, removed).
 ///
 /// register_jit_class() makes the same wake-up call with a
 /// never-instantiated class: call it once from a maxclass_setup

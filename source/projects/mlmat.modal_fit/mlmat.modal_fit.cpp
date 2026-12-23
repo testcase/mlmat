@@ -38,7 +38,6 @@
 #ifdef _WIN32
 #undef hypot
 #endif
-#include "../shared/mlmat_jit_symbols.hpp"
 #include "../shared/mlmat_modal_fit.hpp"
 // the v2 structure match: the family fit is pure (the shared fit
 // header); the final SOLVE rides the package's own physics
