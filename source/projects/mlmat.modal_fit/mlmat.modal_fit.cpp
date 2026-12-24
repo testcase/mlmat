@@ -1059,6 +1059,7 @@ public:
             put("modes", static_cast<double>(n_modes));
             put("fitted", static_cast<double>(m_last_fitted));
             put("rejected", static_cast<double>(m_last_rejected));
+            put("trimmed", static_cast<double>(m_last_trimmed));
             max::t_dictionary* rank0 = max::dictionary_new();
             for (const auto& f : fits) {
                 max::t_atom a;
@@ -1145,6 +1146,7 @@ public:
         put("score", tolled_score(r));
         put("fitted", static_cast<double>(m_last_fitted));
         put("rejected", static_cast<double>(m_last_rejected));
+        put("trimmed", static_cast<double>(m_last_trimmed));
         put("claimed", static_cast<double>(m_last_claimed));
         put("modes", static_cast<double>(n_modes));   // the round
         // trip rebuilds THIS model, not the max_modes cap
@@ -1185,6 +1187,9 @@ public:
     long m_last_modes = 0;
     long m_last_fitted = 0;    ///< tracks that cleared the gates
     long m_last_rejected = 0;  ///< tracks the gates rejected
+    long m_last_trimmed = 0;   ///< cleared the gates but lost the
+                               ///< loudest-N @max_modes cut (never
+                               ///< counted as rejected)
     long m_last_claimed = 0;   ///< partials the winning family claimed
     bool m_have_summary = false;
     long m_summary_modes = 0;
@@ -1220,6 +1225,9 @@ public:
         put("modes", static_cast<double>(m_summary_modes));
         put("fundamental", m_summary_f0);
         put("t60", m_summary_t60);
+        put("fitted", static_cast<double>(m_last_fitted));
+        put("rejected", static_cast<double>(m_last_rejected));
+        put("trimmed", static_cast<double>(m_last_trimmed));
         max::t_atom da[2];
         max::atom_setsym(&da[0], max::gensym("dictionary"));
         max::atom_setsym(&da[1], name);
@@ -1236,7 +1244,7 @@ public:
     // verb (the message below documents that in its description)
 
     message<> getfit_msg { this, "getfit",
-        "Reports the last analysis out the dumpout as one dictionary, emitted as fit dictionary followed by the registered name. The Max dict convention under the getfit verb ([route fit] feeds a dict object directly), and the pull-only dumpout carries nothing else per analysis. In the structure modes the dictionary carries the fitted parameterization (structure and its family keys, the damping triple, the fitted and claimed counts -- the engineering-datasheet units throughout: youngs GPa, area square millimeters, inertia mm to the fourth, matching the decompose's attributes so hard-typing is unit-for-unit), the score, the mode count and the tolled per-family ranking -- hard-type it into a modal_decompose for an editable instrument, or feed it back to build that model. When the evidence bar refused every family, it carries structure partials plus the ranking. In partials mode: the summary (structure, modes, fundamental, t60, the fitted and rejected counts). The registered name is fixed per object and re-registered on every getfit, so copy it into your own named dict to keep a version.",
+        "Reports the last analysis out the dumpout as one dictionary, emitted as fit dictionary followed by the registered name. The Max dict convention under the getfit verb ([route fit] feeds a dict object directly), and the pull-only dumpout carries nothing else per analysis. In the structure modes the dictionary carries the fitted parameterization (structure and its family keys, the damping triple, the fitted, rejected and trimmed counts -- fitted cleared the gates, rejected failed them, trimmed cleared every gate but lost the loudest max_modes cut and is NOT a rejection; the engineering-datasheet units throughout: youngs GPa, area square millimeters, inertia mm to the fourth, matching the decompose's attributes so hard-typing is unit-for-unit), the score, the mode count and the tolled per-family ranking -- hard-type it into a modal_decompose for an editable instrument, or feed it back to build that model. When the evidence bar refused every family, it carries structure partials plus the ranking. In partials mode: the summary (structure, modes, fundamental, t60, the fitted, rejected and trimmed counts). The registered name is fixed per object and re-registered on every getfit, so copy it into your own named dict to keep a version.",
         MIN_FUNCTION {
             if (!m_last_fits.empty()) {
                 emit_fit_dict(min::object_base::maxobj(), m_last_fits,
@@ -1967,10 +1975,12 @@ public:
             // dumpout bus; the informational console prints are
             // gone -- the full parameterization rides the
             // getfit dictionary) ----
-            long n_fitted = 0, n_rejected = 0;
+            long n_fitted = 0, n_rejected = 0, n_trimmed = 0;
             for (const auto& r : rows) {
                 if (r.fitted)
                     ++n_fitted;
+                else if (r.trimmed)
+                    ++n_trimmed;   // cleared the gates, lost the cap
                 else if (r.lifetime > 0)
                     ++n_rejected;
             }
@@ -1980,6 +1990,7 @@ public:
             // (getfit), and the counts ride it
             m_last_fitted = n_fitted;
             m_last_rejected = n_rejected;
+            m_last_trimmed = n_trimmed;
             m_last_claimed = 0;
             if (do_match && mr) {
                 for (long i = 0; i < tracks; ++i)

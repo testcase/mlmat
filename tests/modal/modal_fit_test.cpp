@@ -1339,6 +1339,61 @@ static void emission_tests()
 }
 
 
+// =========================================================================
+// THE TRIM-REPORT REGRESSION (the "max_modes looks broken" round): the
+// loudest-N trim marks its losers with `trimmed`, NOT `fitted = false`
+// alone -- getfit's "rejected" must mean GATE failures only. the
+// conflation cost a debugging round: capping max_modes at 16 on a
+// 27-survivor recording reported "rejected 16" and read as gate
+// carnage, when 11 of them were good partials that lost the loudness
+// cut.
+
+static void trim_report_tests()
+{
+    using namespace mlmat::modal;
+    const long frames = 200, n = 8;
+    const double hop_t = 512.0 / 48000.0;
+    std::vector<double> amps(static_cast<size_t>(frames * n), 0.0);
+    std::vector<double> freqs(static_cast<size_t>(frames * n), 0.0);
+    const double fs[8] = { 246.9, 493.9, 740.8, 987.8,
+                          1234.7, 1481.7, 1728.6, 1975.5 };
+    // strictly decreasing peak amplitudes: the loudness order is known
+    for (long c = 0; c < n; ++c)
+        fill_track(amps, freqs, frames, n, c,
+                   0.9 / static_cast<double>(c + 1), 2.0, fs[c], hop_t);
+
+    fit_config_t cfg;
+    cfg.hop_samples = 512.0;
+    cfg.samplerate = 48000.0;
+    cfg.max_modes = 4;
+    const auto rows = fit_partial_tracks(amps, freqs, frames, n, cfg);
+
+    long n_fitted = 0, n_trimmed = 0, n_rejected = 0;
+    for (const auto& r : rows) {
+        if (r.fitted)
+            ++n_fitted;
+        else if (r.trimmed)
+            ++n_trimmed;
+        else if (r.lifetime > 0)
+            ++n_rejected;
+    }
+    check(n_fitted == 4, "trim: the cap keeps exactly four");
+    check(n_trimmed == 4, "trim: the losers are TRIMMED, not rejected");
+    check(n_rejected == 0, "trim: no gate failures among them");
+    for (long c = 0; c < 4; ++c)
+        check(rows[static_cast<size_t>(c)].fitted,
+              "trim: the loudest four kept");
+    for (long c = 4; c < 8; ++c) {
+        check(!rows[static_cast<size_t>(c)].fitted,
+              "trim: the quiet four dropped");
+        check(rows[static_cast<size_t>(c)].trimmed,
+              "trim: dropped-but-good flagged trimmed");
+        check(rows[static_cast<size_t>(c)].lifetime > 0,
+              "trim: they were real tracks (lifetime nonzero)");
+    }
+}
+
+
 int main()
 {
     const double sr = 48000.0;
@@ -1537,6 +1592,7 @@ int main()
 
     match_tests();
     emission_tests();
+    trim_report_tests();
 
     if (g_failures == 0) {
         std::printf("modal_fit: all checks passed\n");

@@ -84,6 +84,12 @@ struct fit_track_t {
     long fit_points = 0;      ///< points the ln-amplitude regression used
     double freq_drift = 0.0;  ///< stdev/median over the fit region (small = stable)
     bool fitted = false;      ///< passed every gate (a valid decaying sinusoid)
+    bool trimmed = false;    ///< cleared EVERY gate but lost the loudest-N
+                              ///< mode-cap cut. NOT a gate rejection -- the
+                              ///< report counts these separately from drift/
+                              ///< lifetime/floor failures (a conflation that
+                              ///< cost a debugging round: max_modes action
+                              ///< looked like gate carnage)
 };
 
 /// Fit the tracked partials. amps/freqs are frame-major
@@ -225,10 +231,14 @@ inline std::vector<fit_track_t> fit_partial_tracks(
     }
 
     // trim to the mode cap (loudest first), then order the model
-    // by ascending frequency (the decompose's convention)
+    // by ascending frequency (the decompose's convention). the
+    // trim-losers cleared every gate -- flag them so the report
+    // never calls a good-but-quiet partial "rejected"
     if (static_cast<long>(kept.size()) > cfg.max_modes) {
-        for (size_t i = static_cast<size_t>(cfg.max_modes); i < kept.size(); ++i)
+        for (size_t i = static_cast<size_t>(cfg.max_modes); i < kept.size(); ++i) {
             rows[kept[i]].fitted = false;
+            rows[kept[i]].trimmed = true;
+        }
         kept.resize(static_cast<size_t>(std::max(0L, cfg.max_modes)));
     }
     std::stable_sort(kept.begin(), kept.end(),
