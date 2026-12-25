@@ -24,9 +24,11 @@ target_include_directories(mlmat_conversions_test
 # the FROZEN reference (matrix_conversions_reference.hpp) predates
 # 64-bit-safety lint and its warnings are silenced per-target rather
 # than edited -- the contract is bit-for-bit parity, and touching
-# frozen code for lint would violate it
+# frozen code for lint would violate it. clang-only: the bare flag
+# reaches MSVC as /Wno-shorten-64-to-32 and D8021s the build (the
+# v0.7.2 windows release round)
 target_compile_options(mlmat_conversions_test PRIVATE
-    -Wno-shorten-64-to-32)
+    $<$<CXX_COMPILER_ID:AppleClang,Clang>:-Wno-shorten-64-to-32>)
 
 # armadillo headers + BLAS/LAPACK linkage (Accelerate on macOS)
 target_link_libraries(mlmat_conversions_test PRIVATE mlmat::deps)
